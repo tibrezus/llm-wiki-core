@@ -191,7 +191,7 @@ generate_package_json() {
     "lint:fix": "markdownlint-cli2 --fix 'wiki/**/*.md' index.md log.md",
     "validate": "npx remark wiki/ --frail",
     "health": "python3 .llm-wiki/scripts/wiki-health.py wiki/",
-    "check": "npm run lint && npm run validate && npm run health"
+    "check": "bash .llm-wiki/scripts/ci-consistency.sh && bash .llm-wiki/scripts/ci-lint.sh"
   }
 }
 EOF
