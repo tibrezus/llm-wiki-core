@@ -54,6 +54,11 @@ from pathlib import Path
 # Outcome / registry kind) and the enum->word accessor on distinct enum
 # types (the same idiom as `label`). rhesadox's P4-P6 landed them one slice
 # at a time and the spread crossed SEVERE on name-equality alone.
+#
+# `run` is an INTERFACE name: a consumer's verb registry carries each verb's
+# entry point in a row of one fixed function type, and every verb names that
+# slot `run` (rhesadox #3144, decision A) — its spread counts verbs, not
+# duplication. The same holds for any registry-of-implementers convention.
 BLOCKED_SYMBOL_NAMES = frozenset({
     "add", "all", "arena", "Builder", "classify", "Client", "close", "Config", "contains",
     "count", "counter", "decode", "deinit", "empty", "encode", "Entry",
@@ -64,7 +69,7 @@ BLOCKED_SYMBOL_NAMES = frozenset({
     "Metadata", "min", "ms", "name", "new", "nullptr", "observe",
     "ok", "open", "Option", "Options", "parse", "Payload", "profile", "Record",
     "record", "Ref", "register", "Registry", "Request", "reset",
-    "Response", "Result", "Results", "sample", "scales", "Spec",
+    "Response", "Result", "Results", "run", "sample", "scales", "Spec",
     "State", "Status", "store", "stream", "String", "test", "Type",
     "usage", "Value", "vec", "version", "word",
 })

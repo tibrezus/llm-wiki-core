@@ -157,6 +157,27 @@ class TestDuplicationReport(unittest.TestCase):
         import os
         os.unlink(self.db)
 
+    def test_interface_names_do_not_count(self):
+        """`run` is a registry's entry-point name: every implementer of the
+        verb interface names its slot `run` (rhesadox #3144, decision A), so
+        its spread counts implementers, not duplication. It is blocklisted
+        like `main` and `init`; a real three-way duplicate in the same graph
+        still fires."""
+        db = _Db()
+        for cid in ("comp-a", "comp-b", "comp-c"):
+            db.component(cid)
+            db.file(f"src/{cid}/mod.zig", cid, "zig")
+            db.symbol(f"src/{cid}/mod.zig", _sym("run"))
+            db.symbol(f"src/{cid}/mod.zig", _sym("triDup"))
+        path = db.done()
+        try:
+            rep = duplication_report(read_code_map(path))
+        finally:
+            import os
+            os.unlink(path)
+        self.assertEqual([d["name"] for d in rep["severe"]], ["triDup"])
+        self.assertEqual({d["name"] for d in rep["duplicated"]}, {"triDup"})
+
     def test_severe_and_warn_levels(self):
         rep = duplication_report(self.rows)
         names = {d["name"] for d in rep["duplicated"]}
