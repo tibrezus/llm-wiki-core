@@ -54,9 +54,17 @@ from pathlib import Path
 # Outcome / registry kind) and the enum->word accessor on distinct enum
 # types (the same idiom as `label`). rhesadox's P4-P6 landed them one slice
 # at a time and the spread crossed SEVERE on name-equality alone.
+#
+# `cli` and `run` are INTERFACE names: a consumer's verb registry dispatches
+# every verb through `<module>.<verb>.cli(init)` / `.run(init)` (rhesadox
+# ADR 0047, src/cli/verbs.zig), so their spread counts verbs, not
+# duplication — the third verb-bearing component turned them SEVERE and
+# reddened that repo's arch publish (2026-12-08, rhesadox #3140). `Sink` is
+# a generic holder three unrelated types happened to share (a file-save
+# vtable, a stream writer, a metrics sink): same class as `Handler`.
 BLOCKED_SYMBOL_NAMES = frozenset({
     "add", "all", "arena", "Builder", "classify", "Client", "close", "Config", "contains",
-    "count", "counter", "decode", "deinit", "empty", "encode", "Entry",
+    "cli", "count", "counter", "decode", "deinit", "empty", "encode", "Entry",
     "err", "error", "Error", "eval", "Event", "Events", "Factory", "find",
     "free", "get", "hash",
     "Handler", "Info", "init", "Item", "Kind", "label", "lineOf",
@@ -64,8 +72,8 @@ BLOCKED_SYMBOL_NAMES = frozenset({
     "Metadata", "min", "ms", "name", "new", "nullptr", "observe",
     "ok", "open", "Option", "Options", "parse", "Payload", "profile", "Record",
     "record", "Ref", "register", "Registry", "Request", "reset",
-    "Response", "Result", "Results", "sample", "scales", "Spec",
-    "State", "Status", "store", "stream", "String", "test", "Type",
+    "Response", "Result", "Results", "run", "sample", "scales", "Spec",
+    "Sink", "State", "Status", "store", "stream", "String", "test", "Type",
     "usage", "Value", "vec", "version", "word",
 })
 
