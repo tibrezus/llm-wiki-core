@@ -172,6 +172,31 @@ Body content with [Markdown links](../type/page-name.md) to other wiki pages.
 
 ---
 
+## Repo Wiki Framework (external repository wikis)
+
+When a session **generates, maintains, or audits a repository wiki** (the
+`<project>.wiki` git repo attached to a code repo on GitHub/GitLab/Forgejo —
+not this knowledge base), read
+[.llm-wiki/repo-wiki-framework.md](.llm-wiki/repo-wiki-framework.md) **before
+any work** and apply it:
+
+- stamp every page with its class (`generated` | `decision` | `evergreen` |
+  `journal`) and follow that class's rewrite and compaction rules;
+- run the merge-time promotion question at every wiki sync (durable lesson →
+  evergreen page; the journal entry shrinks to pointer + lesson);
+- keep every page ≤2 hops from `Home`, linked from its domain hub in the
+  commit that creates it;
+- route wiki lint through the **main repo's** pipeline (wiki repos run no CI
+  of their own on any forge);
+- record the session's repo-wiki operations (promotions, hubs, deviations) in
+  this instance's `log.md`.
+
+The framework file ships in this submodule (`repo-wiki-framework.md` at the
+module root), so every instance has it available offline. A queryable copy may
+additionally be rendered at `wiki/guides/repo-wiki-framework.md`.
+
+---
+
 ## Documentation Workflows
 
 The wiki supports distinct **documentation workflows**. Each workflow defines
