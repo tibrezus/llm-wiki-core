@@ -70,6 +70,7 @@ Every wiki instance supports two workflows:
 ├── instance/AGENTS.md              # Wiki schema (copied into instances)
 ├── skill/SKILL.md                  # Agent skill (synced to ~/.agents/skills/wiki/)
 ├── llm-wiki.md                     # Founding pattern document
+├── repo-wiki-framework.md          # Repo Wiki Framework (normative, for repository wikis)
 │
 ├── schemas/
 │   ├── wiki-page.schema.yaml       # Frontmatter JSON Schema
