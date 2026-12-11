@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# QMD index pipeline — installs QMD, indexes wiki, verifies search.
-# Called by the reusable index workflow and usable locally.
+# QMD index gate — proves the instance's search index is real: the registered
+# collection resolves to this instance's wiki, the index covers every page on
+# disk, and a corpus-derived query is answerable. Under a minute, on any runner.
+#
+# Embedding is opt-in here (WIKI_INDEX_EMBED=1). It used to be unconditional and
+# duplicated, which cost 98.7% of the job's wall clock (35 min on a CPU-only
+# runner) to satisfy an assertion that never reads vectors — `qmd search` is BM25,
+# "no LLM" per `qmd --help` — and whose 30-minute session cap silently truncated
+# the corpus while the job exited 0 (llm-wiki-core #39). See lib/qmd-index.sh.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 LIB_DIR="$SCRIPT_DIR/lib"
 source "$LIB_DIR/config.sh"
 source "$LIB_DIR/install-tools.sh"
+source "$LIB_DIR/qmd-index.sh"
 
 require_config
 cd "$INSTANCE_ROOT"
 
-echo "=== LLM Wiki Index Pipeline ==="
+echo "=== QMD Index Gate ==="
 
 install_qmd
 configure_path
@@ -21,36 +29,27 @@ configure_path
 export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
 
 echo ""
-bash .llm-wiki/scripts/qmd-setup.sh
+qmd_prepare
 
 echo ""
-echo "--- re-index ---"
-qmd update
+qmd_assert_collection
 
 echo ""
-echo "--- embed ---"
-qmd embed
+qmd_assert_parity
 
 echo ""
-echo "--- verify ---"
+qmd_assert_search
+
+echo ""
+if [ "${WIKI_INDEX_EMBED:-0}" = "1" ]; then
+    qmd_embed_checked
+else
+    echo "--- embed: skipped (opt in with WIKI_INDEX_EMBED=1; the gate does not read vectors) ---"
+fi
+
+echo ""
+echo "--- status ---"
 qmd status
 
 echo ""
-echo "--- search test ---"
-# The test term is derived from the corpus itself: a fixed query like
-# "test query" cannot be answered by a small or freshly-bootstrapped wiki.
-term=$(awk -F': *' '/^title:/ {print $2; exit}' wiki/*/*.md 2>/dev/null | head -1)
-if [ -z "$term" ]; then
-    echo "::error::No wiki pages found — add at least one page under wiki/ before the index can be verified"
-    exit 1
-fi
-echo "Searching for: $term"
-result=$(qmd search "$term" --json -n 1 2>/dev/null || echo "")
-if [ "$result" = "[]" ] || [ -z "$result" ]; then
-    echo "::error::QMD search returned no results for '$term'"
-    exit 1
-fi
-echo "QMD search verification passed"
-
-echo ""
-echo "=== Index Pipeline Complete ==="
+echo "=== QMD Index Gate Complete ==="

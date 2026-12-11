@@ -1,47 +1,49 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# QMD search engine setup — reads wiki.config.yml for context strings.
+# Local QMD search setup — builds the index the wiki is actually queried with.
+#
+# This is the path where vectors matter: `qmd query` warns "N documents (100%)
+# need embeddings" without them, and `qmd search` (BM25) is only half of it. So
+# this script embeds, unlike the CI gate, which deliberately does not (llm-wiki-core
+# #39). Both share scripts/lib/qmd-index.sh — one pipeline, two policies.
+#
+# WIKI_EMBED_TIMEOUT=0 by default: qmd's own 30-minute cap truncates a corpus
+# mid-run and prints a warning while still exiting 0; here an incomplete embed is
+# a hard failure.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 LIB_DIR="$SCRIPT_DIR/lib"
 source "$LIB_DIR/config.sh"
+source "$LIB_DIR/qmd-index.sh"
 
 require_config
-
-echo "=== QMD Setup ==="
+cd "$INSTANCE_ROOT"
 
 if ! command -v qmd &>/dev/null; then
     echo "ERROR: qmd is not installed. Install with: npm install -g @tobilu/qmd"
     exit 1
 fi
 
-GLOBAL_CONTEXT=$(read_config qmd.global_context)
-ENTITY_CONTEXT=$(read_config_default qmd.entity_context "")
-CONCEPT_CONTEXT=$(read_config_default qmd.concept_context "")
-GUIDE_CONTEXT=$(read_config_default qmd.guide_context "")
-REFERENCE_CONTEXT=$(read_config_default qmd.reference_context "")
+echo "=== QMD Setup ==="
 
-echo "Creating wiki collection..."
-qmd collection add "$INSTANCE_ROOT/wiki" --name wiki --mask "**/*.md" 2>/dev/null || \
-    echo "Collection 'wiki' already exists."
+echo ""
+qmd_prepare
 
-echo "Setting global context..."
-qmd context add / "$GLOBAL_CONTEXT" 2>/dev/null || true
+echo ""
+qmd_assert_collection
 
-echo "Setting directory contexts..."
-[ -n "$ENTITY_CONTEXT" ] && qmd context add qmd://wiki/entities "$ENTITY_CONTEXT" 2>/dev/null || true
-[ -n "$CONCEPT_CONTEXT" ] && qmd context add qmd://wiki/concepts "$CONCEPT_CONTEXT" 2>/dev/null || true
-[ -n "$GUIDE_CONTEXT" ] && qmd context add qmd://wiki/guides "$GUIDE_CONTEXT" 2>/dev/null || true
-[ -n "$REFERENCE_CONTEXT" ] && qmd context add qmd://wiki/reference "$REFERENCE_CONTEXT" 2>/dev/null || true
+echo ""
+qmd_assert_parity
 
-echo "Indexing wiki..."
-qmd update
+echo ""
+qmd_assert_search
 
-echo "Generating embeddings..."
-qmd embed
+echo ""
+qmd_embed_checked
 
-echo "Checking index status..."
+echo ""
+echo "--- status ---"
 qmd status
 
 echo ""
