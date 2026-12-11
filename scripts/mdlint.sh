@@ -32,18 +32,38 @@ if ! command -v mdlint >/dev/null 2>&1; then
     exit 1
 fi
 
-# `|| true`: mdlint exits non-zero when it finds anything. The verdict is
-# made below, after filtering — not from mdlint's own exit code.
-raw=$(mdlint "$TARGET" --vault "$VAULT" --severity error --format json 2>/dev/null || true)
+# `|| true` would be a lie here in two directions. mdlint exits non-zero when
+# it finds anything — that verdict is made below, after filtering. But a
+# non-zero exit with NO stdout means the tool itself died (bad args, broken
+# venv), and empty stdout is never a clean answer: a clean run prints `[]`.
+# So the exit status and the emptiness are both checked, and stderr is kept
+# rather than dropped, because "mdlint crashed" without its message is
+# unactionable.
+err=$(mktemp)
+trap 'rm -f "$err"' EXIT
 
-if [ -z "$raw" ]; then
-    echo "mdlint: no findings"
-    exit 0
+mdlint_ok=0
+raw=$(mdlint "$TARGET" --vault "$VAULT" --severity error --format json 2>"$err") || mdlint_ok=1
+
+if [ "$mdlint_ok" -ne 0 ] && [ -z "$raw" ]; then
+    echo "mdlint: the tool failed with no output — this is not a clean verdict" >&2
+    if [ -s "$err" ]; then
+        sed 's/^/  /' "$err" | head -20 >&2
+    fi
+    exit 1
 fi
 
-# Output is parsed as JSON, never grepped: a rule name appearing inside a
-# message must not change the verdict. Unparseable output FAILS — an
-# unreadable check is not an empty one.
+if [ -z "$raw" ]; then
+    echo "mdlint: produced no output at all — cannot decide (a clean run prints [])" >&2
+    if [ -s "$err" ]; then
+        sed 's/^/  /' "$err" | head -20 >&2
+    fi
+    exit 1
+fi
+
+# Output is parsed as JSON, never grepped: a rule name inside a message must
+# not change the verdict. Unparseable output FAILS — an unreadable check is
+# not an empty one.
 printf '%s\n' "$raw" | python3 -c '
 import json, sys
 
