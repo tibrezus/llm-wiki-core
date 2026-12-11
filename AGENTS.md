@@ -64,7 +64,8 @@ scripts/                            # Wiki instance tooling
   bootstrap.sh                      # Generate/regenerate from config
   new-wiki.sh                       # One-command instance creation
   ci-lint.sh                        # Lint: markdown + mermaid + likec4 + health
-  ci-index.sh                       # QMD index build + verify
+  ci-index.sh                       # Index gate: collection, count parity, BM25 search
+  qmd-setup.sh                      # Local index + embeddings (vectors are the point here)
   ci-consistency.sh                 # Drift check (stale dirs, generated vs config)
   validate-config.py               # Validate wiki.config.yml
   validate-mermaid.py              # Render-check mermaid blocks (mmdc)
@@ -76,6 +77,7 @@ scripts/                            # Wiki instance tooling
     config.sh                       # read_config(), require_config()
     generate.sh                     # File generators (CI, package.json, etc.)
     install-tools.sh                # Tool installer (likec4, mmdc, etc.)
+    qmd-index.sh                    # Shared QMD pipeline: gate asserts + embed checks
     puppeteer-config.json           # Headless Chromium config
 Dockerfile                          # Controller image (pi + git + go + jq + kubectl) — kept: the
                                     # published image is reused by other platform components
@@ -192,7 +194,7 @@ harmostes (k8s) — the documentation engine
 Wiki Instance (CI = lint only)
 ┌───────────────────────────────────────────────────────────────────┐
 │ ci-lint.sh   → markdownlint + remark + mermaid + likec4 + health   │
-│ ci-index.sh  → QMD index build + search test                      │
+│ ci-index.sh  → index gate: collection, parity, BM25 search         │
 │ NO arch job, NO RIG fetching, NO generation logic                 │
 └───────────────────────────────────────────────────────────────────┘
 ```
