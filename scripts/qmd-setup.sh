@@ -31,9 +31,6 @@ echo ""
 qmd_prepare
 
 echo ""
-qmd_assert_collection
-
-echo ""
 qmd_assert_parity
 
 echo ""

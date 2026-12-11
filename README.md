@@ -81,7 +81,7 @@ Every wiki instance supports two workflows:
 │   ├── bootstrap.sh                # Generate/regenerate an instance from config
 │   ├── new-wiki.sh                 # One-command instance creation
 │   ├── ci-lint.sh                  # Lint pipeline (markdown + mermaid + likec4)
-│   ├── ci-index.sh                 # QMD index build + verify
+│   ├── ci-index.sh                 # Index gate: collection, parity, BM25 (embed opt-in)
 │   ├── ci-consistency.sh           # Drift check (generated vs config)
 │   ├── validate-config.py          # Validate wiki.config.yml
 │   ├── validate-mermaid.py         # Render-check mermaid blocks with mmdc

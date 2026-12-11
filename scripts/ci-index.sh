@@ -2,13 +2,13 @@
 set -euo pipefail
 
 # QMD index gate — proves the instance's search index is real: the registered
-# collection resolves to this instance's wiki, the index covers every page on
-# disk, and a corpus-derived query is answerable. Under a minute, on any runner.
+# collection belongs to this instance, the collection covers every indexable page
+# on disk, and a corpus-derived query is answerable. Under a minute, on any runner.
 #
 # Embedding is opt-in here (WIKI_INDEX_EMBED=1). It used to be unconditional and
-# duplicated, which cost 98.7% of the job's wall clock (35 min on a CPU-only
-# runner) to satisfy an assertion that never reads vectors — `qmd search` is BM25,
-# "no LLM" per `qmd --help` — and whose 30-minute session cap silently truncated
+# duplicated, costing 98.7% of the job's wall clock (35 min on a CPU-only runner)
+# to satisfy an assertion that never reads vectors — `qmd search` is BM25, "no
+# LLM" per `qmd --help` — and whose 30-minute session cap silently truncated
 # the corpus while the job exited 0 (llm-wiki-core #39). See lib/qmd-index.sh.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -22,17 +22,15 @@ cd "$INSTANCE_ROOT"
 
 echo "=== QMD Index Gate ==="
 
-install_qmd
+# Path first, install second: install_qmd's presence guard only helps if the
+# directories that can already hold qmd (npm global bin, ~/.local/bin, ~/.bun/bin)
+# are on PATH when it looks.
 configure_path
-
-# Ensure locally-installed bins are on PATH for this shell
 export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
+install_qmd
 
 echo ""
 qmd_prepare
-
-echo ""
-qmd_assert_collection
 
 echo ""
 qmd_assert_parity
