@@ -27,20 +27,9 @@ markdownlint-cli2 "wiki/**/*.md" "index.md" "log.md"
 
 echo ""
 echo "--- mdlint-obsidian ---"
-# Filter out std-internal-link — we intentionally use [text](path.md) links
-# for platform rendering (Codeberg/GitHub/Forgejo). All other mdlint rules apply.
-MDLINT_OUT=$(mdlint wiki/ --vault wiki/ --severity error --format json 2>/dev/null || true)
-echo "$MDLINT_OUT" | python3 -c "
-import json, sys
-try:
-    data = json.loads(sys.stdin.read().strip())
-except:
-    sys.exit(0)
-filtered = [e for e in data if e.get('rule') != 'std-internal-link']
-if filtered:
-    print(json.dumps(filtered, indent=2))
-    sys.exit(1)
-"
+# One implementation, shared with the pre-commit hook — see scripts/mdlint.sh,
+# which owns the filter list. Do not inline an invocation here.
+bash "$SCRIPT_DIR/mdlint.sh" || { echo "::error::mdlint-obsidian failed"; FAILED=1; }
 
 echo ""
 echo "--- remark frontmatter schema ---"

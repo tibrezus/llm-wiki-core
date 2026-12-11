@@ -20,7 +20,10 @@ repos:
     hooks:
       - id: mdlint-obsidian
         name: mdlint-obsidian (wikilinks + frontmatter)
-        entry: mdlint wiki/ --vault wiki/ --severity error
+        # Same implementation as CI (scripts/ci-lint.sh calls this too): the
+        # filter list lives in .llm-wiki/scripts/mdlint.sh. An inline
+        # `mdlint …` here diverged from CI and rejected every commit.
+        entry: .llm-wiki/scripts/mdlint.sh wiki/ wiki/
         language: python
         additional_dependencies: [mdlint-obsidian]
         types: [markdown]
