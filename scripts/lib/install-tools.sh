@@ -81,6 +81,15 @@ ensure_native_build_tools() {
 }
 
 install_qmd() {
+    # Same presence guard as install_likec4/install_node_tools: a self-hosted
+    # runner image with qmd baked in used to pay a fresh `npm install -g` (37 s
+    # measured) on every run, and it is what lets the index gate's unit tests
+    # run hermetically against a stub qmd.
+    if command -v qmd >/dev/null 2>&1; then
+        echo "::group::Install QMD (qmd present — skipped)"
+        echo "::endgroup::"
+        return
+    fi
     ensure_native_build_tools
     echo "::group::Install QMD"
     npm install -g @tobilu/qmd
@@ -153,11 +162,19 @@ install_all_lint_tools() {
 }
 
 configure_path() {
-    local npm_bin
-    npm_bin="$(npm prefix -g 2>/dev/null)/bin"
-    if [ -d "$npm_bin" ]; then
-        echo "$npm_bin" >> "${GITHUB_PATH:-/dev/null}"
-        export PATH="$npm_bin:$PATH"
+    # `npm_bin="$(npm prefix -g 2>/dev/null)/bin"` aborts the calling script:
+    # under `set -e` a plain assignment takes the exit status of the command
+    # substitution, so a runner without npm (or with a failing npm config) killed
+    # the index job right after install. Guard the lookup, do not paper over it.
+    if command -v npm >/dev/null 2>&1; then
+        local npm_bin
+        npm_bin="$(npm prefix -g 2>/dev/null || true)/bin"
+        # A failed lookup leaves npm_bin == "/bin": prepending that to PATH would
+        # be a no-op at best and shadow real tools with /bin copies at worst.
+        if [ -d "$npm_bin" ] && [ "$npm_bin" != "/bin" ]; then
+            echo "$npm_bin" >> "${GITHUB_PATH:-/dev/null}"
+            export PATH="$npm_bin:$PATH"
+        fi
     fi
     local pip_bin="$HOME/.local/bin"
     if [ -d "$pip_bin" ]; then
