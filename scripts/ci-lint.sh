@@ -27,9 +27,14 @@ markdownlint-cli2 "wiki/**/*.md" "index.md" "log.md"
 
 echo ""
 echo "--- mdlint-obsidian ---"
+MDLINT_FAILED=0
 # One implementation, shared with the pre-commit hook — see scripts/mdlint.sh,
 # which owns the filter list. Do not inline an invocation here.
-bash "$SCRIPT_DIR/mdlint.sh" || { echo "::error::mdlint-obsidian failed"; FAILED=1; }
+bash "$SCRIPT_DIR/mdlint.sh" || MDLINT_FAILED=1
+if [ "$MDLINT_FAILED" -eq 1 ]; then
+    echo "::error::mdlint-obsidian failed"
+    exit 1
+fi
 
 echo ""
 echo "--- remark frontmatter schema ---"
