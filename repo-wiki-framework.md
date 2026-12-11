@@ -75,7 +75,6 @@ class determines the rewrite policy and the compaction rule:
 - **Journal entries** — a dated entry stays under ~40 lines; durable content
   promotes to evergreen pages at merge time.
 
-
 ## Mechanics (every forge)
 
 - The wiki is a git repo everywhere: clone `<repo>.wiki.git`, edit markdown,
