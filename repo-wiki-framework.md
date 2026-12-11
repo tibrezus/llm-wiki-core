@@ -60,6 +60,22 @@ class determines the rewrite policy and the compaction rule:
    pointer to their source of truth, so pages degrade loudly instead of
    silently lying.
 
+## Bounds
+
+- **Index lists** — a list on Home or a hub stays under ~15 entries. More
+  entries split into category pages (one category index per domain); the hub
+  links categories, categories link pages — the ≤2-hop contract still holds.
+  Huge lists of elements are never allowed: length is a findability debt.
+- **Generated pages** — a generated page over ~1,500 rendered lines splits
+  into sibling generated pages: an entry page carrying the views and the
+  parts index, plus the parts, all written by the same generator and
+  published as one unit. The generator owns every part (the cleanup list
+  names each one). Worked example: rhesadox's Architecture entry +
+  Architecture-Sources / Architecture-Model / Architecture-CI.
+- **Journal entries** — a dated entry stays under ~40 lines; durable content
+  promotes to evergreen pages at merge time.
+
+
 ## Mechanics (every forge)
 
 - The wiki is a git repo everywhere: clone `<repo>.wiki.git`, edit markdown,

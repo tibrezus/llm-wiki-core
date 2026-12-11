@@ -158,8 +158,19 @@ def build_page(
     rig_path: Path | None = None,
     model_path: Path | None = None,
     ci_path: Path | None = None,
-) -> Path | None:
-    """Build the single Architecture.md. Returns its path."""
+) -> list[Path]:
+    """Build the entry page + sibling generated pages (the framework bounds
+    rule: a generated page over ~1,500 rendered lines splits into siblings,
+    all owned by this generator and cross-linked from the entry).
+
+    Parts:
+      Architecture.md          entry — the mermaid views + the parts index
+      Architecture-Sources.md  the rig.db source map
+      Architecture-Model.md    the LikeC4 model appendix
+      Architecture-CI.md       the CI registry appendix
+
+    Returns the written paths."""
+
     mmd_files = sorted(mmd_dir.glob("*.mmd"))
 
     structure_body: str | None = None
@@ -191,6 +202,73 @@ def build_page(
 
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    written: list[Path] = []
+
+    # --- sibling pages first, so the entry can link them ---------------
+    if source_map:
+        src_lines = [
+            f"# Architecture Sources — {project_name}",
+            "",
+            "> Generated from the RIG (`rig.db`) — every source file grouped by",
+            "> build target. Regenerated on every push to `main`; do not edit.",
+            "> Part of the [Architecture](Architecture.md) page set.",
+            "",
+            "## Source Files",
+            "",
+            "```mermaid",
+            source_map,
+            "```",
+            "",
+        ]
+        p = output_dir / "Architecture-Sources.md"
+        p.write_text("\n".join(src_lines) + "\n", encoding="utf-8")
+        written.append(p)
+
+    if model_path and model_path.exists():
+        model_text = model_path.read_text(encoding="utf-8")
+        model_lines = [
+            f"# Architecture Model — {project_name}",
+            "",
+            "> The full LikeC4 model, generated deterministically from the RIG.",
+            "> Every component description, doc comment, and export is derived",
+            "> from the source code — nothing invented. Part of the",
+            "> [Architecture](Architecture.md) page set.",
+            "",
+            "```likec4",
+            model_text,
+            "```",
+            "",
+        ]
+        p = output_dir / "Architecture-Model.md"
+        p.write_text("\n".join(model_lines) + "\n", encoding="utf-8")
+        written.append(p)
+
+    if ci_path and ci_path.exists():
+        ci_text = ci_path.read_text(encoding="utf-8").strip()
+        if ci_text:
+            ci_lines = [
+                "# Architecture CI Registry — " + project_name,
+                "",
+                "> The CI surface registry — generated from `.forgejo/workflows/`",
+                "> (the #1488 one home). Part of the",
+                "> [Architecture](Architecture.md) page set.",
+                "",
+                strip_h1(ci_text),
+                "",
+            ]
+            p = output_dir / "Architecture-CI.md"
+            p.write_text("\n".join(ci_lines) + "\n", encoding="utf-8")
+            written.append(p)
+
+    # --- the entry page: views + parts index ---------------------------
+    parts: list[tuple[str, str]] = []
+    if source_map:
+        parts.append(("Architecture-Sources.md", "the source map — every file, grouped by build target"))
+    if model_path and model_path.exists():
+        parts.append(("Architecture-Model.md", "the LikeC4 model — every component description, doc comment, export"))
+    if ci_path and ci_path.exists() and ci_path.read_text(encoding="utf-8").strip():
+        parts.append(("Architecture-CI.md", "the CI surface registry — workflows, jobs, purposes"))
+
     lines: list[str] = [
         f"# Architecture — {project_name}",
         "",
@@ -199,6 +277,11 @@ def build_page(
         "> The machine-facing graph is `rig.db` (query it — don't read it).",
         "",
     ]
+    if parts:
+        lines += ["## Parts", "", "This page set is generated as one unit:"]
+        for name, what in parts:
+            lines += [f"* [{name[:-3]}]({name}) — {what}"]
+        lines += [""]
 
     # Structure / context / container view
     if structure_body:
@@ -209,53 +292,19 @@ def build_page(
         if container_body and container_body != context_body:
             lines += ["## Containers", "", "```mermaid", container_body, "```", ""]
 
-    # Source map — the complete file-level structure (the "detail" view)
-    if source_map:
-        lines += [
-            "## Source Files",
-            "",
-            "Every source file in the repository, grouped by build target:",
-            "",
-            "```mermaid",
-            source_map,
-            "```",
-            "",
-        ]
-
-    # Per-component diagrams — inline sections, one page
+    # Per-component diagrams — inline sections on the entry
     if component_views:
         lines += ["## Component Views", ""]
         for title, body in component_views:
             display = title.split(" — ")[0] if " — " in title else title
             lines += [f"### {display}", "", "```mermaid", body, "```", ""]
 
-    # Appendix: the full LikeC4 model (semantic view for agents + humans)
-    if model_path and model_path.exists():
-        model_text = model_path.read_text(encoding="utf-8")
-        lines += [
-            "## Appendix: LikeC4 Model",
-            "",
-            "The full model, generated deterministically from the RIG. Every",
-            "component description, doc comment, and export is derived from the",
-            "source code — nothing invented.",
-            "",
-            "```likec4",
-            model_text,
-            "```",
-            "",
-        ]
-
-    # Appendix: CI registry — the other human-facing surface, merged in
-    if ci_path and ci_path.exists():
-        ci_text = ci_path.read_text(encoding="utf-8").strip()
-        if ci_text:
-            lines += ["## Appendix: CI Registry", "", strip_h1(ci_text), ""]
-
     arch_path = output_dir / "Architecture.md"
     arch_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    written.insert(0, arch_path)
 
     print(
-        f"[build-wiki-pages] Architecture.md: {len(mmd_files)} .mmd views"
+        f"[build-wiki-pages] Architecture.md + {len(written) - 1} sibling(s): {len(mmd_files)} .mmd views"
         + (f", source map from {rig_path.name}" if source_map else "")
         + (", LikeC4 appendix" if model_path and model_path.exists() else "")
         + (", CI registry appendix" if ci_path and ci_path.exists() else "")
@@ -279,9 +328,9 @@ def main() -> None:
         print(f"Error: {args.mmd_dir} is not a directory", file=sys.stderr)
         sys.exit(1)
 
-    page = build_page(args.mmd_dir, args.output_dir, args.project_name,
-                      args.rig_file, args.model_file, args.ci_file)
-    if not page:
+    pages = build_page(args.mmd_dir, args.output_dir, args.project_name,
+                       args.rig_file, args.model_file, args.ci_file)
+    if not pages:
         sys.exit(1)
 
 
