@@ -64,6 +64,7 @@ scripts/                            # Wiki instance tooling
   bootstrap.sh                      # Generate/regenerate from config
   new-wiki.sh                       # One-command instance creation
   ci-lint.sh                        # Lint: markdown + mermaid + likec4 + health
+  mdlint.sh                         # One mdlint step: CI and the pre-commit hook share it
   ci-index.sh                       # Index gate: collection, count parity, BM25 search
   qmd-setup.sh                      # Local index + embeddings (vectors are the point here)
   ci-consistency.sh                 # Drift check (stale dirs, generated vs config)
@@ -194,6 +195,7 @@ harmostes (k8s) — the documentation engine
 Wiki Instance (CI = lint only)
 ┌───────────────────────────────────────────────────────────────────┐
 │ ci-lint.sh   → markdownlint + remark + mermaid + likec4 + health   │
+│ mdlint.sh    → one obsidian-link step, shared by CI and pre-commit  │
 │ ci-index.sh  → index gate: collection, parity, BM25 search         │
 │ NO arch job, NO RIG fetching, NO generation logic                 │
 └───────────────────────────────────────────────────────────────────┘
