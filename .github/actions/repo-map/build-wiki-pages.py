@@ -209,6 +209,7 @@ def build_page(
         src_lines = [
             f"# Architecture Sources — {project_name}",
             "",
+            "> class: generated — regenerated from the RIG on every push to main; do not edit.",
             "> Generated from the RIG (`rig.db`) — every source file grouped by",
             "> build target. Regenerated on every push to `main`; do not edit.",
             "> Part of the [Architecture](Architecture.md) page set.",
@@ -229,6 +230,7 @@ def build_page(
         model_lines = [
             f"# Architecture Model — {project_name}",
             "",
+            "> class: generated — regenerated from the RIG on every push to main; do not edit.",
             "> The full LikeC4 model, generated deterministically from the RIG.",
             "> Every component description, doc comment, and export is derived",
             "> from the source code — nothing invented. Part of the",
@@ -249,6 +251,7 @@ def build_page(
             ci_lines = [
                 "# Architecture CI Registry — " + project_name,
                 "",
+                "> class: generated — regenerated from the RIG on every push to main; do not edit.",
                 "> The CI surface registry — generated from `.forgejo/workflows/`",
                 "> (the #1488 one home). Part of the",
                 "> [Architecture](Architecture.md) page set.",
