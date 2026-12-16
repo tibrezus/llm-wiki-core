@@ -377,7 +377,11 @@ def generate_c4(rig: dict, source_dir: Path | None,
     # what the instance's `trailing-whitespace` hook then rewrites on a
     # human commit, so the arch workflow's bytes and a reviewer's bytes
     # differ for the same rig.db. C4 has no trailing-space semantics.
-    return "\n".join(line.rstrip() for line in "\n".join(lines).splitlines())
+    text = "\n".join(line.rstrip() for line in "\n".join(lines).splitlines())
+    # Exactly one trailing newline: instances run an `end-of-file-fixer`
+    # pre-commit hook, so an artifact without one is rewritten on the first
+    # human commit — the same generator-vs-hook divergence as the padding.
+    return text.rstrip("\n") + "\n"
 
 
 # ── Entry point ───────────────────────────────────────────────────────
