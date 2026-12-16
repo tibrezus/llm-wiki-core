@@ -108,6 +108,15 @@ class TestReservedIdents(unittest.TestCase):
         padded = [i for i, l in enumerate(text.splitlines(), 1) if l != l.rstrip()]
         self.assertEqual(padded, [], f"trailing whitespace on lines {padded[:8]}")
 
+    def test_the_model_file_ends_with_exactly_one_newline(self):
+        # `end-of-file-fixer` is a pre-commit hook in every instance. A
+        # generated artifact without a final newline is rewritten on the first
+        # human commit, so the arch workflow and a committer never agree on
+        # the bytes of the same rig.db.
+        text = self.gen()
+        self.assertTrue(text.endswith("\n"), "no final newline")
+        self.assertFalse(text.endswith("\n\n"), "more than one final newline")
+
     def test_generated_model_declares_no_reserved_ident(self):
         declared = self.idents()
         self.assertTrue(declared, "the fixture model should declare elements")
