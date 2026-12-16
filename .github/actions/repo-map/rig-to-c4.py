@@ -80,14 +80,37 @@ def sanitize(name: str) -> str:
     return ident or "unnamed"
 
 
+# The C4 grammar's own words. Used as an element identifier the parser fails
+# AT the declaration, and the failure cascades: every declaration after it is
+# lost, so one keyword ident surfaces as a storm of
+# "Could not resolve reference to Referenceable named …" errors.
+# Measured against `likec4 --version` == 1.59.3 by probing
+# `<word> = component '<word>.x'` inside a model block — rejected as idents:
+#   link, shape, view, title, specification, description, self, from, kind,
+#   style, border, opacity, color, icon, extends
+# The rest of this set is defensive: renaming an identifier that turns out
+# not to be reserved costs nothing, missing one costs a red arch gate.
+C4_RESERVED = frozenset({
+    # measured rejected
+    "link", "shape", "view", "title", "specification", "description", "self",
+    "from", "kind", "style", "border", "opacity", "color", "icon", "extends",
+    # defensive
+    "node", "group", "graph", "model", "element", "type", "imports", "contained",
+    "root", "implicit", "children", "siblings", "neighbors", "direction",
+    "to", "source", "target", "ref", "alias", "implements", "label", "docs",
+})
+
+
 def unique_ident(name: str, used: set[str]) -> str:
     """Generate a unique identifier from a name."""
     base = sanitize(name)
     if not base[0].islower() and not base[0] == "_":
         base = base[0].lower() + base[1:]
+    if base in C4_RESERVED:
+        base = f"{base}Element"   # camelCase: identifiers carry no underscores
     ident = base
     n = 2
-    while ident in used:
+    while ident in used or ident in C4_RESERVED:
         ident = f"{base}{n}"
         n += 1
     used.add(ident)
