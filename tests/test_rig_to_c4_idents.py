@@ -41,7 +41,11 @@ def _mk_db(root: Path) -> Path:
         "repository": {"name": "collide", "language": "zig"},
         "components": [
             {"id": "c-shape", "name": "shape", "type": "package_library",
-             "programming_language": "zig"},
+             "programming_language": "zig",
+             # the generator renders nested components from a component's
+             # own `source_files` list — not the rig's `files` table — and
+             # reads each file's doc comment off disk via --source-dir.
+             "source_files": ["src/shape.zig"]},
             {"id": "c-view", "name": "view", "type": "executable",
              "programming_language": "zig"},
             {"id": "c-title", "name": "title", "type": "shared_library",
@@ -52,6 +56,16 @@ def _mk_db(root: Path) -> Path:
     }
     db = root / "rig.db"
     rig_db.write_db(rig, db)
+    # Two tables matter for the nested-component path: `component_files`
+    # (from a component's `source_files`) is what the generator iterates,
+    # and `files.doc` is what it reads the doc comment from — `main()`
+    # precomputes file data from the DB, so --source-dir never runs when a
+    # row exists. A fixture with neither produces no description text at all,
+    # which is how the per-entry `rstrip()` fix passed while the real
+    # artifact still carried 28 padded lines.
+    rig_db.add_files(db, [{"path": "src/shape.zig", "component_id": "c-shape",
+                         "language": "zig",
+                         "doc": "A shape seam:  \n  generic over a Shape, reads dimensions ONLY through a  \n  protocol."}])
     return db
 
 
@@ -63,7 +77,8 @@ class TestReservedIdents(unittest.TestCase):
             self.assertNotIn(ident, r2c.C4_RESERVED,
                              f"{word!r} mapped to the reserved word {ident!r}")
 
-    def idents(self) -> set[str]:
+    def gen(self) -> str:
+        """Run the CLI on the fixture rig and return the model text."""
         tmp = Path(tempfile.mkdtemp())
         try:
             db = _mk_db(tmp)
@@ -73,10 +88,25 @@ class TestReservedIdents(unittest.TestCase):
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertTrue(out.is_file(), r.stdout + r.stderr)
-            return {m.group(1).split(".")[0]
-                    for m in DECL.finditer(out.read_text(encoding="utf-8"))}
+            return out.read_text(encoding="utf-8")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def idents(self) -> set[str]:
+        return {m.group(1).split(".")[0]
+                for m in DECL.finditer(self.gen())}
+
+    def test_generated_lines_have_no_trailing_whitespace(self):
+        # The instance installs a `trailing-whitespace` pre-commit hook. If
+        # the generator emits padding, that hook rewrites the artifact on any
+        # human commit, so the arch workflow's bytes and a reviewer's bytes
+        # differ for the same rig.db — churn on a derived file.
+        text = self.gen()
+        # ...and the description text really was emitted, else the check
+        # above proves nothing (a rig with no source tree has no doc comments).
+        self.assertIn("shape seam", text, "fixture produced no description text")
+        padded = [i for i, l in enumerate(text.splitlines(), 1) if l != l.rstrip()]
+        self.assertEqual(padded, [], f"trailing whitespace on lines {padded[:8]}")
 
     def test_generated_model_declares_no_reserved_ident(self):
         declared = self.idents()

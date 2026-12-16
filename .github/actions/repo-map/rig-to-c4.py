@@ -371,7 +371,13 @@ def generate_c4(rig: dict, source_dir: Path | None,
     lines.append("}")
     lines.append("")
 
-    return "\n".join(lines)
+    # Rstripped per PHYSICAL line. A doc comment is one entry of `lines`
+    # holding embedded newlines, so rstripping the entries leaves trailing
+    # spaces on every interior line of a multi-line description — which is
+    # what the instance's `trailing-whitespace` hook then rewrites on a
+    # human commit, so the arch workflow's bytes and a reviewer's bytes
+    # differ for the same rig.db. C4 has no trailing-space semantics.
+    return "\n".join(line.rstrip() for line in "\n".join(lines).splitlines())
 
 
 # ── Entry point ───────────────────────────────────────────────────────

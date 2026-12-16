@@ -1,25 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# raw/ is immutable — with one carve-out: DELETIONS of regenerated artifacts
-# (raw/arch/**/rig.db) are policy-sanctioned (AGENTS.md > Binary Files, rule 3;
-# the guard hard-fails on these paths, so keeping them committed breaks CI).
-# Additions/modifications of anything in raw/ remain forbidden.
+# raw/ holds curated source documents: immutable once placed.
+#
+# The carve-out is `raw/arch/`, and it is the SAME carve-out the lint pipeline
+# applies (scripts/ci-lint.sh, "raw/ immutability": `grep -vE '^raw/arch/'`,
+# "legitimate RIG additions"). Those files — rig.db, the Architecture-* pages
+# and the derived LikeC4 `model.c4` — are re-derived from each project's RIG
+# package by the arch workflow's own commit path, so a regenerated artifact
+# has to be committable. Before this, the hook allowed only DELETIONS of
+# raw/arch/**/rig.db and refused every other raw/arch change: the local gate
+# blocked a path CI blesses, which is how the llm-wiki #12 artifact got fixed
+# in CI but nowhere a human could stage it. One rule, stated once per layer,
+# identical in both.
+#
+# Everything else under raw/ stays immutable: an edit there is a silent
+# rewrite of the evidence the wiki cites.
 changed=$(git diff --cached --name-only raw/)
 violations=""
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     case "$f" in
-        raw/arch/*/rig.db|raw/arch/*/*/rig.db)
-            # sanctioned deletion only if actually deleted from the index
-            if git diff --cached --name-status -- "$f" | grep -q '^D'; then
-                continue
-            fi
-            ;;
+        raw/arch/*) continue ;;
     esac
     violations="${violations}${f}"$'\n'
 done <<< "$changed"
 if [ -n "$violations" ]; then
-    echo "ERROR: never modify files in raw/: $violations"
+    echo "ERROR: never modify files in raw/ (outside raw/arch/): $violations"
     exit 1
 fi
