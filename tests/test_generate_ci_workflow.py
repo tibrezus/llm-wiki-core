@@ -99,13 +99,13 @@ class GenerateCiWorkflowTest(unittest.TestCase):
     def test_key_keeps_github_expressions_and_jobs_have_own_keys(self):
         content = generate("github", node_version="22")
         self.assertIn(
-            "key: wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('package-lock.json') }}\n",
+            "key: wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v2-${{ hashFiles('package-lock.json') }}\n",
             content)
         self.assertIn(
-            "key: wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('package-lock.json') }}-index",
+            "key: wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v2-${{ hashFiles('package-lock.json') }}-index",
             content)
         # One restore-keys prefix shared by both jobs.
-        prefix = "restore-keys: |\n            wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v1-"
+        prefix = "restore-keys: |\n            wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v2-"
         self.assertEqual(content.count(prefix), 2)
 
 
