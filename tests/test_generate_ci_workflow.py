@@ -91,7 +91,8 @@ class GenerateCiWorkflowTest(unittest.TestCase):
     def test_cached_paths_cover_the_ci_install_prefixes(self):
         content = generate("forgejo")
         for path in ("~/.npm-global", "~/.cache/puppeteer/chrome",
-                     "~/.cache/wiki-mermaid", "~/.cache/pip", "~/.local"):
+                     "~/.cache/wiki-mermaid", "~/.cache/chrome-deps",
+                     "~/.cache/pip", "~/.local"):
             self.assertIn(path, content)
         # Only the chrome/ subtree: the headless shell is never launched and
         # was 283 MB of the 692 MB puppeteer tree.
@@ -113,9 +114,10 @@ class GenerateCiWorkflowTest(unittest.TestCase):
         lint_job, index_job = content.split("  index:", 1)
         self.assertIn("~/.cache/puppeteer/chrome", lint_job)
         self.assertNotIn("~/.cache/puppeteer/chrome", index_job)
-        # The mermaid block verdicts are a lint-only cache.
-        self.assertIn("~/.cache/wiki-mermaid", lint_job)
-        self.assertNotIn("~/.cache/wiki-mermaid", index_job)
+        # The mermaid block verdicts and the Chrome-deps payload are lint-only.
+        for path in ("~/.cache/wiki-mermaid", "~/.cache/chrome-deps"):
+            self.assertIn(path, lint_job)
+            self.assertNotIn(path, index_job)
 
     def test_workflow_does_not_run_npm_ci_itself(self):
         # ci-lint.sh's install_remark_deps is the one npm ci; the workflow ran
@@ -277,6 +279,74 @@ class RemarkDepsGuardTest(unittest.TestCase):
         self.assertEqual(r3.returncode, 0, r3.stderr)
         self.assertEqual(len(open(calls).read().splitlines()), 2,
                          "a changed lockfile must re-install")
+
+
+
+class ChromeDepsPayloadCacheTest(unittest.TestCase):
+    """llm-wiki-core #54: the installed apt payload is cached and restored into
+    / on a later job, keyed by image + arch + package list."""
+
+    def _run(self, tmp, payload_key=None, ldconfig_ok=True):
+        bin_dir = os.path.join(tmp, "bin")
+        os.makedirs(bin_dir, exist_ok=True)
+        calls = os.path.join(tmp, "calls")
+
+        def stub(name, body):
+            path = os.path.join(bin_dir, name)
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\n" + body)
+            os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+
+        stub("id", "echo 0\n")
+        stub("dpkg", "exit 1\n")  # every lib reported missing
+        stub("apt-get", f'echo "apt-get $@" >> {calls}\n')
+        if ldconfig_ok:
+            stub("ldconfig", 'if [ "$1" = "-p" ]; then\n'
+                             '  echo "libnss3.so (libc6) => /usr/lib/libnss3.so"\n'
+                             '  echo "libgbm.so (libc6) => /usr/lib/libgbm.so"\n'
+                             'fi\n')
+        else:
+            stub("ldconfig", "exit 0\n")
+        os.makedirs(os.path.join(tmp, "root"), exist_ok=True)
+        if payload_key:
+            import io as _io
+            import tarfile
+            cdir = os.path.join(tmp, ".cache", "chrome-deps")
+            os.makedirs(cdir, exist_ok=True)
+            with tarfile.open(os.path.join(cdir, payload_key + ".tar.gz"), "w:gz") as tf:
+                data = b"lib"
+                info = tarfile.TarInfo("usr/lib/libnss3.so")
+                info.size = len(data)
+                tf.addfile(info, _io.BytesIO(data))
+        env = {"HOME": tmp, "PATH": f"{bin_dir}:{os.environ['PATH']}",
+               "WIKI_CHROME_DEPS_KEY": "testkey",
+               "WIKI_CHROME_DEPS_ROOT": os.path.join(tmp, "root")}
+        r = run_shell("install_chrome_system_deps", env)
+        log = open(calls).read() if os.path.exists(calls) else ""
+        return r, log
+
+    def test_cached_payload_is_restored_without_apt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, log = self._run(tmp, payload_key="testkey")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("restored from cache", r.stdout)
+            self.assertNotIn("apt-get", log)
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "root", "usr", "lib", "libnss3.so")),
+                            "the payload must land under the root")
+
+    def test_missing_payload_key_falls_back_to_apt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, log = self._run(tmp, payload_key="otherkey")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("restored from cache", r.stdout)
+            self.assertIn("apt-get install", log)
+
+    def test_payload_failing_verification_falls_back_to_apt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, log = self._run(tmp, payload_key="testkey", ldconfig_ok=False)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("unusable; falling back to apt", r.stdout)
+            self.assertIn("apt-get install", log)
 
 
 if __name__ == "__main__":

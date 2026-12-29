@@ -296,10 +296,13 @@ generate_ci_workflow() {
     # Bump the -v5- segment when a cache format must be invalidated (v1 carried
     # all of ~/.cache/puppeteer and a system-site pyyaml; v2 dropped the browser
     # and paid the 24 s download; v3 added the chrome/ subtree but shared the
-    # key between jobs; v4 isolated the jobs; v5 adds ~/.cache/wiki-mermaid,
-    # the per-block render verdicts validate-mermaid.py caches — llm-wiki-core
-    # #54. A warm v4 entry has no such directory and would be restored as a
-    # primary-key hit, so the new tree would never be saved without the bump).
+    # key between jobs; v4 isolated the jobs; v5 adds ~/.cache/wiki-mermaid
+    # (the per-block render verdicts validate-mermaid.py caches) and
+    # ~/.cache/chrome-deps (the installed Chrome system-library payload
+    # install_chrome_system_deps restores into / instead of a 20 s apt run) —
+    # llm-wiki-core #54. A warm v4 entry has neither directory and would be
+    # restored as a primary-key hit, so the new trees would never be saved
+    # without the bump).
     cache_block() {
         local job_name="$1" paths="$2"
         cat <<CACHE
@@ -318,6 +321,7 @@ CACHE
     lint_paths='            ~/.npm-global
             ~/.cache/puppeteer/chrome
             ~/.cache/wiki-mermaid
+            ~/.cache/chrome-deps
             ~/.cache/pip
             ~/.local'
     index_paths='            ~/.npm-global
