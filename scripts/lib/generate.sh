@@ -293,10 +293,13 @@ generate_ci_workflow() {
     # job saves the lint tools, the index job saves qmd, and neither restores or
     # re-saves the other's tree. Sharing one key made the index job save a
     # live copy of lint's 312 MB on top of qmd's 371 MB (679 MB measured).
-    # Bump the -v4- segment when a cache format must be invalidated (v1 carried
+    # Bump the -v5- segment when a cache format must be invalidated (v1 carried
     # all of ~/.cache/puppeteer and a system-site pyyaml; v2 dropped the browser
     # and paid the 24 s download; v3 added the chrome/ subtree but shared the
-    # key between jobs).
+    # key between jobs; v4 isolated the jobs; v5 adds ~/.cache/wiki-mermaid,
+    # the per-block render verdicts validate-mermaid.py caches — llm-wiki-core
+    # #54. A warm v4 entry has no such directory and would be restored as a
+    # primary-key hit, so the new tree would never be saved without the bump).
     cache_block() {
         local job_name="$1" paths="$2"
         cat <<CACHE
@@ -305,15 +308,16 @@ generate_ci_workflow() {
         with:
           path: |
 ${paths}
-          key: wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v4-${job_name}-\${{ hashFiles('package-lock.json') }}
+          key: wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v5-${job_name}-\${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v4-${job_name}-
+            wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v5-${job_name}-
 CACHE
     }
 
     local lint_paths index_paths
     lint_paths='            ~/.npm-global
             ~/.cache/puppeteer/chrome
+            ~/.cache/wiki-mermaid
             ~/.cache/pip
             ~/.local'
     index_paths='            ~/.npm-global
@@ -346,9 +350,6 @@ ${cache_block_lint}
 
       - name: Install python deps (pyyaml)
         run: bash .llm-wiki/scripts/install-python-deps.sh pyyaml
-
-      - name: Install npm dependencies
-        run: npm ci 2>/dev/null || npm install
 
       - name: Consistency check
         run: bash .llm-wiki/scripts/ci-consistency.sh

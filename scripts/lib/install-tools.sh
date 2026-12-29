@@ -84,7 +84,25 @@ install_python_tools() {
 
 install_remark_deps() {
     echo "::group::Install remark dependencies"
+    # The generated workflow used to run `npm ci` itself and then this ran it
+    # again — the same 221 packages twice in one job (measured ~4 s of a 154 s
+    # lint job, llm-wiki-core #54). The workflow step is gone; this is the one
+    # install. The lockfile-hash marker lets a second invocation in the same
+    # checkout (local dev, pre-commit then ci-lint) skip it.
+    local lock="package-lock.json" marker="node_modules/.wiki-lock-sha" want=""
+    if [ -f "$lock" ]; then
+        want=$( { sha256sum "$lock" 2>/dev/null || shasum -a 256 "$lock" 2>/dev/null; } | awk '{print $1}' )
+    fi
+    if [ -n "$want" ] && [ -f "$marker" ] && [ -x node_modules/.bin/remark ] \
+        && [ "$(cat "$marker" 2>/dev/null)" = "$want" ]; then
+        echo "remark dependencies present — skipped"
+        echo "::endgroup::"
+        return
+    fi
     npm ci 2>/dev/null || npm install
+    if [ -n "$want" ]; then
+        echo "$want" > "$marker" 2>/dev/null || true
+    fi
     echo "::endgroup::"
 }
 

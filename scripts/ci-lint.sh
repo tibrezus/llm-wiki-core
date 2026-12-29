@@ -26,24 +26,58 @@ configure_path
 # Ensure pip user bin is on PATH for this shell too
 export PATH="$HOME/.local/bin:$PATH"
 
+# --- Parallel gate groups ------------------------------------------------
+# With the tool cache restored (llm-wiki-core #46) the wall time is the gates
+# themselves. Independent gates run concurrently in two groups (#54 measured
+# a warm lint job: markdownlint 9 s + mdlint 2.5 s + remark 6 s serial,
+# mermaid 67 s + likec4 5 s serial). Each gate writes its output to a log and
+# its exit status is read per pid — a bare `wait` would only report the last
+# job of the group.
+GATE_TMP=$(mktemp -d)
+trap 'rm -rf "$GATE_TMP"' EXIT
+
+echo ""
+echo "--- markdownlint / mdlint-obsidian / remark frontmatter (parallel) ---"
+markdownlint-cli2 "wiki/**/*.md" "index.md" "log.md" >"$GATE_TMP/markdownlint.log" 2>&1 &
+MARKDOWNLINT_PID=$!
+# One implementation, shared with the pre-commit hook — see scripts/mdlint.sh,
+# which owns the filter list. Do not inline an invocation here.
+bash "$SCRIPT_DIR/mdlint.sh" >"$GATE_TMP/obsidian.log" 2>&1 &
+MDLINT_PID=$!
+npx remark wiki/ --frail >"$GATE_TMP/remark.log" 2>&1 &
+REMARK_PID=$!
+
+MDLINT_FAILED=0
+MARKDOWNLINT_FAILED=0
+REMARK_FAILED=0
+wait "$MARKDOWNLINT_PID" || MARKDOWNLINT_FAILED=1
+wait "$MDLINT_PID" || MDLINT_FAILED=1
+wait "$REMARK_PID" || REMARK_FAILED=1
+
 echo ""
 echo "--- markdownlint ---"
-markdownlint-cli2 "wiki/**/*.md" "index.md" "log.md"
+cat "$GATE_TMP/markdownlint.log"
 
 echo ""
 echo "--- mdlint-obsidian ---"
-MDLINT_FAILED=0
-# One implementation, shared with the pre-commit hook — see scripts/mdlint.sh,
-# which owns the filter list. Do not inline an invocation here.
-bash "$SCRIPT_DIR/mdlint.sh" || MDLINT_FAILED=1
+cat "$GATE_TMP/obsidian.log"
+
+echo ""
+echo "--- remark frontmatter schema ---"
+cat "$GATE_TMP/remark.log"
+
+if [ "$MARKDOWNLINT_FAILED" -eq 1 ]; then
+    echo "::error::markdownlint failed"
+    exit 1
+fi
 if [ "$MDLINT_FAILED" -eq 1 ]; then
     echo "::error::mdlint-obsidian failed"
     exit 1
 fi
-
-echo ""
-echo "--- remark frontmatter schema ---"
-npx remark wiki/ --frail
+if [ "$REMARK_FAILED" -eq 1 ]; then
+    echo "::error::remark frontmatter schema failed"
+    exit 1
+fi
 
 echo ""
 echo "--- unique filenames ---"
@@ -55,42 +89,38 @@ fi
 echo "OK"
 
 echo ""
-echo "--- mermaid diagram validation ---"
-# Extract every ```mermaid block from wiki pages and render-check it with mmdc.
-# Catches broken Mermaid syntax before it ships.
+echo "--- mermaid + likec4 validation (parallel) ---"
+# Extract every ```mermaid block from wiki pages and render-check it with mmdc
+# (validate-mermaid.py renders uncached blocks concurrently and caches passing
+# verdicts); validate LikeC4 models under raw/arch/ with `likec4 validate`
+# (validate-likec4.py validates the models concurrently — `format --check`
+# always exits 0 and is not a gate). The two gates are independent, so they
+# share one parallel group.
+python3 "$SCRIPT_DIR/validate-mermaid.py" wiki/ "$INSTANCE_ROOT/.llm-wiki/scripts/lib/puppeteer-config.json" >"$GATE_TMP/mermaid.log" 2>&1 &
+MERMAID_PID=$!
+python3 "$SCRIPT_DIR/validate-likec4.py" raw/arch >"$GATE_TMP/likec4.log" 2>&1 &
+LIKEC4_PID=$!
+
 MERMAID_FAILED=0
-MERMAID_COUNT=$(python3 "$SCRIPT_DIR/validate-mermaid.py" wiki/ "$INSTANCE_ROOT/.llm-wiki/scripts/lib/puppeteer-config.json" 2>&1) || MERMAID_FAILED=1
-echo "$MERMAID_COUNT"
+LIKEC4_FAILED=0
+wait "$MERMAID_PID" || MERMAID_FAILED=1
+wait "$LIKEC4_PID" || LIKEC4_FAILED=1
+
+echo ""
+echo "--- mermaid diagram validation ---"
+cat "$GATE_TMP/mermaid.log"
+
+echo ""
+echo "--- likec4 model validation ---"
+cat "$GATE_TMP/likec4.log"
+
 if [ "$MERMAID_FAILED" -eq 1 ]; then
     echo "::error::Mermaid diagram validation failed"
     exit 1
 fi
-
-echo ""
-echo "--- likec4 model validation ---"
-# Validate LikeC4 (.c4) model files. Each project lives in its own
-# directory under raw/arch/<project>/, so we run likec4 per-project.
-# We use 'likec4 validate' (not 'format --check') because validate exits
-# non-zero on syntax/semantic errors, while format --check always exits 0.
-C4_COUNT=0
-LIKEC4_FAILED=0
-while IFS= read -r c4file; do
-    [ -z "$c4file" ] && continue
-    C4_COUNT=$((C4_COUNT + 1))
-    c4dir=$(dirname "$c4file")
-    echo "  checking $c4file"
-    if ! likec4 validate "$c4dir" 2>&1; then
-        echo "::error::LikeC4 model validation failed for $c4file"
-        LIKEC4_FAILED=1
-    fi
-done < <(find raw/arch -mindepth 2 -name 'model.c4' 2>/dev/null || true)
 if [ "$LIKEC4_FAILED" -eq 1 ]; then
+    echo "::error::LikeC4 model validation failed"
     exit 1
-fi
-if [ "$C4_COUNT" -gt 0 ]; then
-    echo "OK ($C4_COUNT model file(s))"
-else
-    echo "OK (no .c4 model files)"
 fi
 
 echo ""

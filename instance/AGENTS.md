@@ -526,9 +526,9 @@ instance with its `.llm-wiki` submodule, restores the runner tool cache (the
 installed tool prefixes: npm, pip, puppeteer), and calls the module scripts
 from the pinned submodule:
 
-1. **lint** — consistency → config validation → markdownlint → mdlint-obsidian →
-   remark → unique filenames → mermaid render check → likec4 validation → raw/
-   immutability → repo size → wiki-health → page size → RIG compliance.
+1. **lint** — consistency → config validation → markdownlint ∥ mdlint-obsidian
+   ∥ remark → unique filenames → mermaid render check ∥ likec4 validation →
+   raw/ immutability → repo size → wiki-health → page size → RIG compliance.
 2. **index** — qmd setup → update → parity and search assertions → status.
    Embedding is opt-in (`WIKI_INDEX_EMBED=1`); the gate does not read vectors.
 
