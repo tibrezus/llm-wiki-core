@@ -4,13 +4,40 @@ set -euo pipefail
 # Shared tool installation for CI and local development.
 # Source this file: source "$(dirname "$0")/install-tools.sh"
 
+# The prefix `npm install -g` installs the wiki tools under.
+#
+# Locally: empty — npm's default prefix, so a developer's system-wide installs
+# stay where they are. In CI ($GITHUB_ACTIONS is set by GitHub Actions and by
+# the Forgejo runner's act emulation): $HOME/.npm-global. Each CI job runs in a
+# fresh container, so an install survives only if it sits under a path the
+# workflow cache can restore — and the node toolcache prefix moves with the
+# node version. A home-relative prefix is the one path every runner shares and
+# a cache can carry. WIKI_NPM_PREFIX overrides both.
+npm_global_prefix() {
+    if [ -n "${WIKI_NPM_PREFIX:-}" ]; then
+        echo "$WIKI_NPM_PREFIX"
+    elif [ -n "${GITHUB_ACTIONS:-}" ]; then
+        echo "$HOME/.npm-global"
+    fi
+}
+
+npm_install_global() {
+    local prefix
+    prefix="$(npm_global_prefix)"
+    if [ -n "$prefix" ]; then
+        npm install -g --prefix "$prefix" "$@"
+    else
+        npm install -g "$@"
+    fi
+}
+
 install_node_tools() {
     if command -v markdownlint-cli2 >/dev/null 2>&1; then
         echo "::group::Install Node.js tools (markdownlint-cli2 present — skipped)"
         echo "::endgroup::"; return
     fi
     echo "::group::Install Node.js tools"
-    npm install -g markdownlint-cli2
+    npm_install_global markdownlint-cli2
     echo "::endgroup::"
 }
 
@@ -92,7 +119,7 @@ install_qmd() {
     fi
     ensure_native_build_tools
     echo "::group::Install QMD"
-    npm install -g @tobilu/qmd
+    npm_install_global @tobilu/qmd
     if ! command -v bun &>/dev/null; then
         curl -fsSL https://bun.sh/install | bash
         echo "$HOME/.bun/bin" >> "${GITHUB_PATH:-/dev/null}"
@@ -103,54 +130,85 @@ install_qmd() {
 install_likec4() {
     if command -v likec4 >/dev/null 2>&1; then return; fi
     echo "::group::Install LikeC4"
-    npm install -g likec4 2>/dev/null || npm install -g likec4
+    npm_install_global likec4 2>/dev/null || npm_install_global likec4
     echo "::endgroup::"
 }
 
-install_mermaid_cli() {
-    if command -v mmdc >/dev/null 2>&1; then return; fi
-    echo "::group::Install Mermaid CLI"
-    npm install -g @mermaid-js/mermaid-cli 2>/dev/null || npm install -g @mermaid-js/mermaid-cli
-    # Ensure Chromium is installed for Puppeteer (mmdc uses it to render)
-    npx puppeteer browsers install chrome 2>/dev/null || true
-    # Chrome system dependencies (needed on minimal CI runners). Two failure
-    # classes hid here, both discovered when the ARC dind runner image
-    # (ghcr.io/actions/actions-runner:latest) drifted to Ubuntu 24.04 and
-    # the render check silently degraded to a skip on every PR
-    # (rezuscloud/llm-wiki#15):
-    #   1. The dind pod runs as ROOT, where `sudo` is not in sudoers — the
-    #      old `sudo apt-get ... || true` never installed anything in CI at
-    #      all (the pre-drift image baked the libs; the refresh removed
-    #      them). Call apt-get directly when already root.
-    #   2. Ubuntu 24.04 (noble) renamed libasound2 in the 64-bit-time_t
-    #      transition, and apt aborts the WHOLE list on one unresolvable
-    #      name — so even with sudo the noble case installed nothing. Pick
-    #      the name the running distro actually ships (t64 era: 24.04+).
-    # The install below is LOUD (no || true): a failed dependency install
-    # must fail this job before validate-mermaid.py can silently skip the
-    # render check. macOS/non-apt hosts skip via the command -v guard.
-    if command -v apt-get &>/dev/null; then
-        local asound=libasound2 apt
-        grep -qs '^VERSION_ID="2[4-9]' /etc/os-release && asound=libasound2t64
-        if [ "$(id -u)" = "0" ]; then
-            apt="apt-get"
-        elif sudo -n true 2>/dev/null; then
-            apt="sudo -n apt-get"
-        else
-            # Local dev without passwordless sudo: skip loudly, not silently —
-            # the mmdc probe downstream reports honestly if the system lacks
-            # the libs. CI (dind pod, root) always takes the direct path.
-            echo "WARNING: skipping Chrome system deps — sudo unavailable (non-interactive); install ${asound} and friends manually if the render check skips."
-            echo "::endgroup::"
-            return
-        fi
-        $apt update -qq
-        $apt install -y -qq \
-            libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0 \
-            libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 \
-            libpango-1.0-0 libcairo2 "$asound"
+# Does the puppeteer cache already hold a Chrome binary?
+#
+# The browser lives under $HOME/.cache/puppeteer, which the runner cache
+# restores. When present, re-running the installer only spends network on an
+# already-satisfied dependency.
+chrome_browser_cached() {
+    compgen -G "$HOME/.cache/puppeteer/chrome/*/chrome-linux*/chrome" >/dev/null 2>&1
+}
+
+# Chrome system dependencies (needed on minimal CI runners). Two failure
+# classes hid here, both discovered when the ARC dind runner image
+# (ghcr.io/actions/actions-runner:latest) drifted to Ubuntu 24.04 and
+# the render check silently degraded to a skip on every PR
+# (rezuscloud/llm-wiki#15):
+#   1. The dind pod runs as ROOT, where `sudo` is not in sudoers — the
+#      old `sudo apt-get ... || true` never installed anything in CI at
+#      all (the pre-drift image baked the libs; the refresh removed
+#      them). Call apt-get directly when already root.
+#   2. Ubuntu 24.04 (noble) renamed libasound2 in the 64-bit-time_t
+#      transition, and apt aborts the WHOLE list on one unresolvable
+#      name — so even with sudo the noble case installed nothing. Pick
+#      the name the running distro actually ships (t64 era: 24.04+).
+# These live in the container image, not in a cacheable directory: a fresh CI
+# job loses them, so this runs on every CI job even when the tool cache hit.
+# The install is LOUD (no || true): a failed dependency install must fail this
+# job before validate-mermaid.py can silently skip the render check.
+# macOS/non-apt hosts skip via the command -v guard.
+install_chrome_system_deps() {
+    if ! command -v apt-get &>/dev/null; then return; fi
+    local asound=libasound2 apt
+    grep -qs '^VERSION_ID="2[4-9]' /etc/os-release && asound=libasound2t64
+    if [ "$(id -u)" = "0" ]; then
+        apt="apt-get"
+    elif sudo -n true 2>/dev/null; then
+        apt="sudo -n apt-get"
+    else
+        # Local dev without passwordless sudo: skip loudly, not silently —
+        # the mmdc probe downstream reports honestly if the system lacks
+        # the libs. CI (dind pod, root) always takes the direct path.
+        echo "WARNING: skipping Chrome system deps — sudo unavailable (non-interactive); install ${asound} and friends manually if the render check skips."
+        return
     fi
-    echo "::endgroup::"
+    $apt update -qq
+    $apt install -y -qq \
+        libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0 \
+        libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 \
+        libpango-1.0-0 libcairo2 "$asound"
+}
+
+install_mermaid_cli() {
+    local installed_mmdc=0
+    if command -v mmdc >/dev/null 2>&1; then
+        echo "::group::Install Mermaid CLI (mmdc present — npm install skipped)"
+        echo "::endgroup::"
+    else
+        echo "::group::Install Mermaid CLI"
+        npm_install_global @mermaid-js/mermaid-cli 2>/dev/null || npm_install_global @mermaid-js/mermaid-cli
+        echo "::endgroup::"
+        installed_mmdc=1
+    fi
+    # Chromium for Puppeteer (mmdc uses it to render). A restored cache already
+    # has the binary; only a miss pays the download.
+    if ! chrome_browser_cached; then
+        echo "::group::Install Chrome (puppeteer)"
+        npx puppeteer browsers install chrome 2>/dev/null || true
+        echo "::endgroup::"
+    fi
+    # Fresh CI containers carry neither the libs nor the tools, so CI always
+    # installs the libs; a persistent dev machine only needs them alongside a
+    # fresh mermaid-cli install.
+    if [ "$installed_mmdc" = 1 ] || [ -n "${GITHUB_ACTIONS:-}" ]; then
+        echo "::group::Install Chrome system deps"
+        install_chrome_system_deps
+        echo "::endgroup::"
+    fi
 }
 
 install_all_lint_tools() {
@@ -167,8 +225,13 @@ configure_path() {
     # substitution, so a runner without npm (or with a failing npm config) killed
     # the index job right after install. Guard the lookup, do not paper over it.
     if command -v npm >/dev/null 2>&1; then
-        local npm_bin
-        npm_bin="$(npm prefix -g 2>/dev/null || true)/bin"
+        local npm_prefix npm_bin
+        # The CI npm prefix (see npm_global_prefix) wins over npm's default:
+        # it is where a restored cache put the tools, and where the cold path
+        # installs them.
+        npm_prefix="$(npm_global_prefix || true)"
+        [ -n "$npm_prefix" ] || npm_prefix="$(npm prefix -g 2>/dev/null || true)"
+        npm_bin="${npm_prefix}/bin"
         # A failed lookup leaves npm_bin == "/bin": prepending that to PATH would
         # be a no-op at best and shadow real tools with /bin copies at worst.
         if [ -d "$npm_bin" ] && [ "$npm_bin" != "/bin" ]; then

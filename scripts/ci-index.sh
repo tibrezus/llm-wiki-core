@@ -28,6 +28,10 @@ echo "=== QMD Index Gate ==="
 configure_path
 export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
 install_qmd
+# A cold install just created the CI npm prefix bin dir (and possibly ~/.bun/bin):
+# re-run so this shell — and the steps after it — see the tools it installed.
+configure_path
+export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
 
 echo ""
 qmd_prepare

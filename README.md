@@ -159,7 +159,9 @@ npm run test     # pytest only
 
 ## CI Validation (Wiki Instances)
 
-The wiki CI validates every push:
+The wiki CI validates every push — run the same gates locally before pushing
+(`npm run check` from the instance root runs the first two; the instance
+`AGENTS.md`, *Shared Operations → Preflight*, is the rule):
 
 1. **Consistency** — generated files match config
 2. **Config** — `wiki.config.yml` valid against schema

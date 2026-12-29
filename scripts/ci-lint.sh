@@ -15,6 +15,11 @@ cd "$INSTANCE_ROOT"
 echo "=== LLM Wiki Lint Pipeline ==="
 echo "Instance root: $INSTANCE_ROOT"
 
+# Path first, install second: the presence guards in install_all_lint_tools only
+# skip an install when the directories that can already hold the tool (the CI
+# npm prefix a restored runner cache filled, ~/.local/bin) are on PATH when
+# they look. Then again after: a cold install just created the prefix dir.
+configure_path
 install_all_lint_tools
 configure_path
 
