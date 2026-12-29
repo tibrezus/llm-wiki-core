@@ -199,6 +199,31 @@ install_chrome_system_deps() {
         echo "Chrome system deps already installed (dpkg probe)"
         return
     fi
+    # The payload cache (llm-wiki-core #54): on an image without the libs the
+    # apt install pulls 56 packages and costs ~20 s on every fresh job
+    # (measured, codeberg lint job), even though the result is deterministic
+    # per (os-release, arch, package list). After a successful install the
+    # unpacked files are saved as a tar under ~/.cache/chrome-deps (cached by
+    # the CI tool cache); a later job in the same image extracts it into / in
+    # a few seconds and refreshes the linker cache with ldconfig. Any
+    # mismatch (different image, arch or package list) or failed verify falls
+    # back to apt.
+    local root="${WIKI_CHROME_DEPS_ROOT:-/}"
+    local cdir="$HOME/.cache/chrome-deps" key payload
+    key="${WIKI_CHROME_DEPS_KEY:-$( { cat /etc/os-release 2>/dev/null; uname -m; echo "$pkgs"; } | sha256sum 2>/dev/null | awk '{print $1}' )}"
+    payload="$cdir/$key.tar.gz"
+
+    if [ -n "$key" ] && [ -f "$payload" ] && [ "$(id -u)" = "0" ] && command -v ldconfig >/dev/null 2>&1; then
+        if tar -xzpf "$payload" -C "$root" 2>/dev/null \
+            && ldconfig 2>/dev/null \
+            && ldconfig -p 2>/dev/null | grep -q 'libnss3\.so' \
+            && ldconfig -p 2>/dev/null | grep -q 'libgbm\.so'; then
+            echo "Chrome system deps restored from cache ($key)"
+            return
+        fi
+        echo "WARNING: chrome-deps cache payload unusable; falling back to apt"
+    fi
+
     if [ "$(id -u)" = "0" ]; then
         apt="apt-get"
     elif sudo -n true 2>/dev/null; then
@@ -210,11 +235,39 @@ install_chrome_system_deps() {
         echo "WARNING: skipping Chrome system deps — sudo unavailable (non-interactive); install ${asound} and friends manually if the render check skips."
         return
     fi
+    local apt_log
+    apt_log="$(mktemp)"
     $apt update -qq
-    $apt install -y -qq \
+    if ! $apt install -y -qq \
         libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0 \
         libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 \
-        libpango-1.0-0 libcairo2 "$asound"
+        libpango-1.0-0 libcairo2 "$asound" 2>&1 | tee "$apt_log"; then
+        rm -f "$apt_log"
+        echo "::error::Chrome system deps install failed"
+        return 1
+    fi
+
+    # Save the payload for the next fresh job in this image (best effort).
+    local names list
+    names=$(sed -n 's/^Unpacking \([^ ]*\).*/\1/p' "$apt_log" | sed 's/:.*//' | sort -u)
+    rm -f "$apt_log"
+    if [ -n "$names" ] && mkdir -p "$cdir" 2>/dev/null; then
+        list="$(mktemp)"
+        # Members are stored relative to the payload root (the leading slash
+        # stripped) so extraction can never touch a path outside $root.
+        for pkg in $names; do dpkg -L "$pkg" 2>/dev/null || true; done \
+            | grep -E '^/(usr|lib|etc)/' \
+            | grep -vE '^/(usr/share/(doc|man|locale)|etc/alternatives)' \
+            | sed 's#^/##' | sort -u > "$list"
+        if [ -s "$list" ] && [ ! -f "$payload" ]; then
+            if tar -czf "$payload.tmp" -C "$root" -T "$list" 2>/dev/null; then
+                mv -f "$payload.tmp" "$payload"
+                echo "Chrome system deps payload saved ($(wc -l < "$list" | tr -d ' ') files)"
+            fi
+            rm -f "$payload.tmp"
+        fi
+        rm -f "$list"
+    fi
 }
 
 install_mermaid_cli() {
