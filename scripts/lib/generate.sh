@@ -280,20 +280,21 @@ generate_ci_workflow() {
     # installs into ~/.local (install-python-deps.sh prefers the user site), so
     # both prefixes are home-relative paths a cache can carry.
     #
-    # ~/.cache/puppeteer is deliberately NOT cached: the act runner images ship
-    # their own Chromium there, and the measured cost of carrying it (692 MB
-    # uncompressed — chrome + chrome-headless-shell — 416 MB compressed, 20 s
-    # restore, 48 s save) dwarfed the 15 s download it replaces. The
-    # chrome_browser_cached guard in install-tools.sh skips the download when the
-    # image has the browser, and a runner whose image lacks it pays the download
-    # uncached.
+    # ~/.cache/puppeteer/chrome IS cached, and only that subtree: the browser
+    # arrives via mermaid-cli's npm postinstall (chrome + chrome-headless-shell,
+    # 692 MB uncompressed), and once the npm install is skipped its postinstall
+    # never runs, so a warm job has to download the browser again (~24 s). Only
+    # the `chrome/` tree (409 MB of the 692) is what validate-mermaid.py walks
+    # for — the headless shell is never launched — so the cache carries that
+    # half.
     #
     # Each job gets its own primary key (the lint job saves the tools, the index
     # job additionally saves qmd) sharing one restore-key prefix, so the index
     # job restores lint's cache (index needs: lint) and an arch that only ever ran
-    # the index job cannot starve the lint job's key. Bump the -v2- segment when
-    # a cache format must be invalidated (v1 carried ~/.cache/puppeteer and a
-    # system-site pyyaml; both are fixed in v2, so v1 entries must not be reused).
+    # the index job cannot starve the lint job's key. Bump the -v3- segment when
+    # a cache format must be invalidated (v1 carried all of ~/.cache/puppeteer
+    # and a system-site pyyaml; v2 dropped the browser entirely and a warm job
+    # paid the 24 s download; v3 carries only the chrome/ subtree).
     cache_block() {
         local job_suffix="$1"
         local key_extra=""
@@ -304,11 +305,12 @@ generate_ci_workflow() {
         with:
           path: |
             ~/.npm-global
+            ~/.cache/puppeteer/chrome
             ~/.cache/pip
             ~/.local
-          key: wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v2-\${{ hashFiles('package-lock.json') }}${key_extra}
+          key: wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v3-\${{ hashFiles('package-lock.json') }}${key_extra}
           restore-keys: |
-            wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v2-
+            wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v3-
 CACHE
     }
 

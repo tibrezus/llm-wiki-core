@@ -308,7 +308,7 @@ npm run check    # markdownlint + remark + pytest
 ### The generated CI install cache
 
 The generated `wiki-ci.yml` caches the installed tool prefixes (`~/.npm-global`,
-`~/.cache/pip`, `~/.local`), because tool installation dwarfs the gates on a
+`~/.cache/puppeteer/chrome`, `~/.cache/pip`, `~/.local`), because tool installation dwarfs the gates on a
 fresh container (measured: ~112 s of a 197 s lint job). Two couplings follow —
 break either and the cache is decorative or wrong:
 
@@ -322,14 +322,17 @@ break either and the cache is decorative or wrong:
   install).
 - **Container-image state is not cacheable.** The Chrome apt libraries
   (`install_chrome_system_deps`) are probed with `dpkg` and installed on a
-  miss on every CI job; the Chromium binary itself is shipped by the act runner
-  images (`chrome_browser_cached` skips the download) and is deliberately not
-  cached — carrying it measured 692 MB uncompressed for a 15 s download.
+  miss on every CI job. The Chromium binary comes from mermaid-cli's npm
+  postinstall (`chrome` + `chrome-headless-shell`, 692 MB uncompressed) — once
+  the npm install is skipped the postinstall never runs, so `~/.cache/puppeteer/chrome`
+  (only the `chrome/` subtree; the headless shell is never launched) is cached
+  and `chrome_browser_cached` skips the `npx puppeteer browsers install chrome`
+  download (~24 s) when the restore supplied it.
 
 Each job has its own primary key (lint saves the tools, index additionally
 saves qmd) over one shared `restore-keys` prefix, so `index` (`needs: lint`)
 restores what lint saved without an index-only arch starving lint's key. Bump
-the `-v1-` segment in `generate_ci_workflow` to invalidate stale entries (the
+the `-v3-` segment in `generate_ci_workflow` to invalidate stale entries (the
 lockfile hash covers the instance's own deps, not the globally installed
 tools).
 
