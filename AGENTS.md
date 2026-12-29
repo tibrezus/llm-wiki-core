@@ -309,10 +309,10 @@ npm run check    # markdownlint + remark + pytest
 ### The generated CI install cache
 
 The generated `wiki-ci.yml` caches the installed tool prefixes (`~/.npm-global`,
-`~/.cache/puppeteer/chrome`, `~/.cache/wiki-mermaid`, `~/.cache/chrome-deps`,
-`~/.cache/pip`, `~/.local`), because tool installation dwarfs the gates on a
-fresh container (measured: ~112 s of a 197 s lint job). Two couplings follow —
-break either and the cache is decorative or wrong:
+`~/.cache/puppeteer/chrome`, `~/.cache/wiki-mermaid`, `~/.cache/pip`, `~/.local`),
+because tool installation dwarfs the gates on a fresh container (measured: ~112 s
+of a 197 s lint job). Two couplings follow — break either and the cache is
+decorative or wrong:
 
 - **In CI, `npm install -g` must go through `npm_install_global`**
   (`scripts/lib/install-tools.sh`), which installs into `$HOME/.npm-global`
@@ -322,25 +322,26 @@ break either and the cache is decorative or wrong:
   (the user site is cached; the system site is ephemeral). `configure_path`
   must run **before** the presence guards look (and again after a cold
   install).
-- **Container-image state is not cacheable — its payload is.** The Chrome apt
-  libraries (`install_chrome_system_deps`) are probed with `dpkg` and, on a
-  miss, installed into the container on every job (~20 s for 56 packages on a
-  fresh act image). The installed files are saved as a tar under
-  `~/.cache/chrome-deps`, keyed by os-release + arch + package list, and a
-  later job extracts it into `/` and refreshes `ldconfig` (a key mismatch or
-  failed verify falls back to apt). The Chromium binary comes from
-  mermaid-cli's npm postinstall (`chrome` + `chrome-headless-shell`, 692 MB
-  uncompressed) — once the npm install is skipped the postinstall never runs,
-  so `~/.cache/puppeteer/chrome` (only the `chrome/` subtree; the headless
-  shell is never launched) is cached and `chrome_browser_cached` skips the
-  `npx puppeteer browsers install chrome` download (~24 s) when the restore
-  supplied it.
+- **Container-image state is not cacheable.** The Chrome apt libraries
+  (`install_chrome_system_deps`) are probed with `dpkg` and installed on a
+  miss on every CI job. The Chromium binary comes from mermaid-cli's npm
+  postinstall (`chrome` + `chrome-headless-shell`, 692 MB uncompressed) — once
+  the npm install is skipped the postinstall never runs, so `~/.cache/puppeteer/chrome`
+  (only the `chrome/` subtree; the headless shell is never launched) is cached
+  and `chrome_browser_cached` skips the `npx puppeteer browsers install chrome`
+  download (~24 s) when the restore supplied it. A payload cache for those libs
+  was tried and reverted (#54): tarring+gzipping the 1633 unpacked files cost
+  97 s on the contended 4-vCPU arm64 runner, the lint cache grew 306 MB →
+  741 MB (a heavier restore on every run), and any `package-lock.json` change —
+  it is in the cache key — would re-save it. The ~20 s apt install is the
+  cheaper trade; do not re-introduce it without a faster compressor and a much
+  smaller payload.
 
 The jobs' caches are isolated — the job name sits in the key before the
 lockfile hash and the `restore-keys` prefix ends at the job name: lint saves
 the lint tools (+ chrome + the mermaid block verdicts), index saves qmd, and
 neither restores or re-saves the other's tree (a shared key made the index job
-save 679 MB of duplicated lint tooling). Bump the `-v5-` segment in
+save 679 MB of duplicated lint tooling). Bump the `-v6-` segment in
 `generate_ci_workflow` to invalidate stale entries (the lockfile hash covers
 the instance's own deps, not the globally installed tools).
 
