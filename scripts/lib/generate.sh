@@ -291,8 +291,9 @@ generate_ci_workflow() {
     # Each job gets its own primary key (the lint job saves the tools, the index
     # job additionally saves qmd) sharing one restore-key prefix, so the index
     # job restores lint's cache (index needs: lint) and an arch that only ever ran
-    # the index job cannot starve the lint job's key. Bump the -v1- segment when
-    # a cache format must be invalidated.
+    # the index job cannot starve the lint job's key. Bump the -v2- segment when
+    # a cache format must be invalidated (v1 carried ~/.cache/puppeteer and a
+    # system-site pyyaml; both are fixed in v2, so v1 entries must not be reused).
     cache_block() {
         local job_suffix="$1"
         local key_extra=""
@@ -305,9 +306,9 @@ generate_ci_workflow() {
             ~/.npm-global
             ~/.cache/pip
             ~/.local
-          key: wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v1-\${{ hashFiles('package-lock.json') }}${key_extra}
+          key: wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v2-\${{ hashFiles('package-lock.json') }}${key_extra}
           restore-keys: |
-            wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v1-
+            wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v2-
 CACHE
     }
 
