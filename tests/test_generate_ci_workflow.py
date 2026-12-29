@@ -11,8 +11,8 @@ would make it silently decorative:
      prefix (index restores lint's cache; index also saves qmd).
   2. The cached paths include the CI npm prefix and pip user site the
      installers use; a cache that carries ~/.npm-global while installs land in
-     the node toolcache prefix saves nothing. Chrome is not cached — the runner
-     images ship it and carrying it cost 692 MB.
+     the node toolcache prefix saves nothing. Chrome is cached by subtree only
+     (chrome-headless-shell is never launched).
   3. The key keeps GitHub's `${{ ... }}` expressions intact — the generator
      writes through an unquoted heredoc, where an unescaped `${{` would be
      eaten by bash and ship a key with no OS/arch/lockfile scope.
@@ -90,22 +90,23 @@ class GenerateCiWorkflowTest(unittest.TestCase):
 
     def test_cached_paths_cover_the_ci_install_prefixes(self):
         content = generate("forgejo")
-        for path in ("~/.npm-global", "~/.cache/pip", "~/.local"):
+        for path in ("~/.npm-global", "~/.cache/puppeteer/chrome",
+                     "~/.cache/pip", "~/.local"):
             self.assertIn(path, content)
-        # The runner image ships Chromium; caching ~/.cache/puppeteer carried
-        # 692 MB uncompressed for a 15 s download the image guard already skips.
-        self.assertNotIn("~/.cache/puppeteer", content)
+        # Only the chrome/ subtree: the headless shell is never launched and
+        # was 283 MB of the 692 MB puppeteer tree.
+        self.assertNotIn("~/.cache/puppeteer\n", content)
 
     def test_key_keeps_github_expressions_and_jobs_have_own_keys(self):
         content = generate("github", node_version="22")
         self.assertIn(
-            "key: wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v2-${{ hashFiles('package-lock.json') }}\n",
+            "key: wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v3-${{ hashFiles('package-lock.json') }}\n",
             content)
         self.assertIn(
-            "key: wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v2-${{ hashFiles('package-lock.json') }}-index",
+            "key: wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v3-${{ hashFiles('package-lock.json') }}-index",
             content)
         # One restore-keys prefix shared by both jobs.
-        prefix = "restore-keys: |\n            wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v2-"
+        prefix = "restore-keys: |\n            wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v3-"
         self.assertEqual(content.count(prefix), 2)
 
 
