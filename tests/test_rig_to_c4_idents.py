@@ -50,6 +50,11 @@ def _mk_db(root: Path) -> Path:
              "programming_language": "zig"},
             {"id": "c-title", "name": "title", "type": "shared_library",
              "programming_language": "c"},
+            # #52: the nested file-component ident comes from the file stem;
+            # a Go package's `import.go` yielded the bare keyword `import`.
+            {"id": "c-import", "name": "codegraph",
+             "type": "package_library", "programming_language": "go",
+             "source_files": ["internal/knowledge/codegraph/import.go"]},
         ],
         "external_packages": [], "entrypoints": [], "evidence": [],
         "test_definitions": [], "runners": [],
@@ -65,7 +70,10 @@ def _mk_db(root: Path) -> Path:
     # artifact still carried 28 padded lines.
     rig_db.add_files(db, [{"path": "src/shape.zig", "component_id": "c-shape",
                          "language": "zig",
-                         "doc": "A shape seam:  \n  generic over a Shape, reads dimensions ONLY through a  \n  protocol."}])
+                         "doc": "A shape seam:  \n  generic over a Shape, reads dimensions ONLY through a  \n  protocol."},
+                        {"path": "internal/knowledge/codegraph/import.go",
+                         "component_id": "c-import", "language": "go",
+                         "doc": "Package codegraph imports enola snapshot artifacts."}])
     return db
 
 
@@ -129,6 +137,14 @@ class TestReservedIdents(unittest.TestCase):
         self.assertIn("shapeElement", declared)
         self.assertNotIn("shape", declared)
         self.assertNotIn("view", declared)
+
+    def test_a_file_component_named_import_is_renamed(self):
+        # #52: `Path(sf).stem` for `import.go` is the bare keyword `import`;
+        # declared as-is it breaks the parser at the declaration and every
+        # declaration after it is lost (21 errors in the harmostes model).
+        declared = self.idents()
+        self.assertNotIn("import", declared)
+        self.assertIn("importElement", declared)
 
     def test_identifiers_stay_underscore_free(self):
         # LikeC4 identifiers are [a-zA-Z][a-zA-Z0-9]* — a rename that adds
