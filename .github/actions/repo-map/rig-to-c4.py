@@ -86,14 +86,22 @@ def sanitize(name: str) -> str:
 # "Could not resolve reference to Referenceable named …" errors.
 # Measured against `likec4 --version` == 1.59.3 by probing
 # `<word> = component '<word>.x'` inside a model block — rejected as idents:
-#   link, shape, view, title, specification, description, self, from, kind,
-#   style, border, opacity, color, icon, extends
+#   and, autoLayout, border, color, description, dynamic, exclude, extends,
+#   false, from, global, icon, import, include, is, kind, link, metadata, not,
+#   notes, of, opacity, or, padding, self, shape, size, specification, style,
+#   tag, this, title, true, view, views, where, with
 # The rest of this set is defensive: renaming an identifier that turns out
 # not to be reserved costs nothing, missing one costs a red arch gate.
+# A miss is not a local defect: the parser fails AT the declaration, and every
+# declaration after it is lost, so `import.go` (stem `import`, #52) surfaced
+# as 21 errors ("Expecting '}' but found `import`" + 17 dangling refs).
 C4_RESERVED = frozenset({
     # measured rejected
-    "link", "shape", "view", "title", "specification", "description", "self",
-    "from", "kind", "style", "border", "opacity", "color", "icon", "extends",
+    "and", "autoLayout", "border", "color", "description", "dynamic",
+    "exclude", "extends", "false", "from", "global", "icon", "import",
+    "include", "is", "kind", "link", "metadata", "not", "notes", "of",
+    "opacity", "or", "padding", "self", "shape", "size", "specification",
+    "style", "tag", "this", "title", "true", "view", "views", "where", "with",
     # defensive
     "node", "group", "graph", "model", "element", "type", "imports", "contained",
     "root", "implicit", "children", "siblings", "neighbors", "direction",
