@@ -102,10 +102,10 @@ class GenerateCiWorkflowTest(unittest.TestCase):
         content = generate("github", node_version="22")
         for job in ("lint", "index"):
             self.assertIn(
-                f"key: wiki-tools-22-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-v5-{job}-${{{{ hashFiles('package-lock.json') }}}}\n",
+                f"key: wiki-tools-22-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-v6-{job}-${{{{ hashFiles('package-lock.json') }}}}\n",
                 content)
             self.assertIn(
-                f"restore-keys: |\n            wiki-tools-22-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-v5-{job}-",
+                f"restore-keys: |\n            wiki-tools-22-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-v6-{job}-",
                 content)
 
     def test_index_job_does_not_cache_the_lint_tools_or_chrome(self):

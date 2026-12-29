@@ -329,13 +329,19 @@ decorative or wrong:
   the npm install is skipped the postinstall never runs, so `~/.cache/puppeteer/chrome`
   (only the `chrome/` subtree; the headless shell is never launched) is cached
   and `chrome_browser_cached` skips the `npx puppeteer browsers install chrome`
-  download (~24 s) when the restore supplied it.
+  download (~24 s) when the restore supplied it. A payload cache for those libs
+  was tried and reverted (#54): tarring+gzipping the 1633 unpacked files cost
+  97 s on the contended 4-vCPU arm64 runner, the lint cache grew 306 MB →
+  741 MB (a heavier restore on every run), and any `package-lock.json` change —
+  it is in the cache key — would re-save it. The ~20 s apt install is the
+  cheaper trade; do not re-introduce it without a faster compressor and a much
+  smaller payload.
 
 The jobs' caches are isolated — the job name sits in the key before the
 lockfile hash and the `restore-keys` prefix ends at the job name: lint saves
 the lint tools (+ chrome + the mermaid block verdicts), index saves qmd, and
 neither restores or re-saves the other's tree (a shared key made the index job
-save 679 MB of duplicated lint tooling). Bump the `-v5-` segment in
+save 679 MB of duplicated lint tooling). Bump the `-v6-` segment in
 `generate_ci_workflow` to invalidate stale entries (the lockfile hash covers
 the instance's own deps, not the globally installed tools).
 

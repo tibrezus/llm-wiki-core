@@ -293,13 +293,18 @@ generate_ci_workflow() {
     # job saves the lint tools, the index job saves qmd, and neither restores or
     # re-saves the other's tree. Sharing one key made the index job save a
     # live copy of lint's 312 MB on top of qmd's 371 MB (679 MB measured).
-    # Bump the -v5- segment when a cache format must be invalidated (v1 carried
+    # Bump the -v6- segment when a cache format must be invalidated (v1 carried
     # all of ~/.cache/puppeteer and a system-site pyyaml; v2 dropped the browser
     # and paid the 24 s download; v3 added the chrome/ subtree but shared the
-    # key between jobs; v4 isolated the jobs; v5 adds ~/.cache/wiki-mermaid,
+    # key between jobs; v4 isolated the jobs; v5 added ~/.cache/wiki-mermaid,
     # the per-block render verdicts validate-mermaid.py caches — llm-wiki-core
-    # #54. A warm v4 entry has no such directory and would be restored as a
-    # primary-key hit, so the new tree would never be saved without the bump).
+    # #54 — plus a ~/.cache/chrome-deps payload for the Chrome apt libs; that
+    # payload cache was reverted — gzipping the 1633 unpacked files cost 97 s
+    # on the contended 4-vCPU arm64 node, the lint cache grew 306 MB → 741 MB
+    # and every package-lock.json change would re-save it, so the 20 s apt
+    # install is cheaper. v6 drops the directory again so the bloated v5
+    # entries are not restored. A warm entry without a directory would be
+    # restored as a primary-key hit, so new trees need the bump).
     cache_block() {
         local job_name="$1" paths="$2"
         cat <<CACHE
@@ -308,9 +313,9 @@ generate_ci_workflow() {
         with:
           path: |
 ${paths}
-          key: wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v5-${job_name}-\${{ hashFiles('package-lock.json') }}
+          key: wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v6-${job_name}-\${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v5-${job_name}-
+            wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v6-${job_name}-
 CACHE
     }
 
