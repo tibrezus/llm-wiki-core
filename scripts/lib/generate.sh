@@ -288,35 +288,40 @@ generate_ci_workflow() {
     # for — the headless shell is never launched — so the cache carries that
     # half.
     #
-    # Each job gets its own primary key (the lint job saves the tools, the index
-    # job additionally saves qmd) sharing one restore-key prefix, so the index
-    # job restores lint's cache (index needs: lint) and an arch that only ever ran
-    # the index job cannot starve the lint job's key. Bump the -v3- segment when
-    # a cache format must be invalidated (v1 carried all of ~/.cache/puppeteer
-    # and a system-site pyyaml; v2 dropped the browser entirely and a warm job
-    # paid the 24 s download; v3 carries only the chrome/ subtree).
+    # The jobs' caches are isolated (the job name sits in the key before the
+    # lockfile hash, and the restore-key prefix ends at the job name): the lint
+    # job saves the lint tools, the index job saves qmd, and neither restores or
+    # re-saves the other's tree. Sharing one key made the index job save a
+    # live copy of lint's 312 MB on top of qmd's 371 MB (679 MB measured).
+    # Bump the -v4- segment when a cache format must be invalidated (v1 carried
+    # all of ~/.cache/puppeteer and a system-site pyyaml; v2 dropped the browser
+    # and paid the 24 s download; v3 added the chrome/ subtree but shared the
+    # key between jobs).
     cache_block() {
-        local job_suffix="$1"
-        local key_extra=""
-        [ -n "$job_suffix" ] && key_extra="-${job_suffix}"
+        local job_name="$1" paths="$2"
         cat <<CACHE
       - name: Cache tool installs
         uses: ${cache_action}
         with:
           path: |
-            ~/.npm-global
-            ~/.cache/puppeteer/chrome
-            ~/.cache/pip
-            ~/.local
-          key: wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v3-\${{ hashFiles('package-lock.json') }}${key_extra}
+${paths}
+          key: wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v4-${job_name}-\${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v3-
+            wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v4-${job_name}-
 CACHE
     }
 
+    local lint_paths index_paths
+    lint_paths='            ~/.npm-global
+            ~/.cache/puppeteer/chrome
+            ~/.cache/pip
+            ~/.local'
+    index_paths='            ~/.npm-global
+            ~/.cache/pip
+            ~/.local'
     local cache_block_lint cache_block_index
-    cache_block_lint="$(cache_block "")"
-    cache_block_index="$(cache_block index)"
+    cache_block_lint="$(cache_block lint "$lint_paths")"
+    cache_block_index="$(cache_block index "$index_paths")"
 
     cat > "$wf_dir/wiki-ci.yml" <<EOF
 name: Wiki CI

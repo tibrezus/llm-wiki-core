@@ -329,12 +329,13 @@ break either and the cache is decorative or wrong:
   and `chrome_browser_cached` skips the `npx puppeteer browsers install chrome`
   download (~24 s) when the restore supplied it.
 
-Each job has its own primary key (lint saves the tools, index additionally
-saves qmd) over one shared `restore-keys` prefix, so `index` (`needs: lint`)
-restores what lint saved without an index-only arch starving lint's key. Bump
-the `-v3-` segment in `generate_ci_workflow` to invalidate stale entries (the
-lockfile hash covers the instance's own deps, not the globally installed
-tools).
+The jobs' caches are isolated — the job name sits in the key before the
+lockfile hash and the `restore-keys` prefix ends at the job name: lint saves
+the lint tools (+ chrome), index saves qmd, and neither restores or re-saves
+the other's tree (a shared key made the index job save 679 MB of duplicated
+lint tooling). Bump the `-v4-` segment in `generate_ci_workflow` to invalidate
+stale entries (the lockfile hash covers the instance's own deps, not the
+globally installed tools).
 
 ### The retired GitOps controller
 

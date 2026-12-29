@@ -96,18 +96,23 @@ class GenerateCiWorkflowTest(unittest.TestCase):
         # Only the chrome/ subtree: the headless shell is never launched and
         # was 283 MB of the 692 MB puppeteer tree.
         self.assertNotIn("~/.cache/puppeteer\n", content)
+        self.assertNotIn("~/.cache/puppeteer/chrome-headless-shell", content)
 
-    def test_key_keeps_github_expressions_and_jobs_have_own_keys(self):
+    def test_key_keeps_github_expressions_and_jobs_are_isolated(self):
         content = generate("github", node_version="22")
-        self.assertIn(
-            "key: wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v3-${{ hashFiles('package-lock.json') }}\n",
-            content)
-        self.assertIn(
-            "key: wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v3-${{ hashFiles('package-lock.json') }}-index",
-            content)
-        # One restore-keys prefix shared by both jobs.
-        prefix = "restore-keys: |\n            wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v3-"
-        self.assertEqual(content.count(prefix), 2)
+        for job in ("lint", "index"):
+            self.assertIn(
+                f"key: wiki-tools-22-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-v4-{job}-${{{{ hashFiles('package-lock.json') }}}}\n",
+                content)
+            self.assertIn(
+                f"restore-keys: |\n            wiki-tools-22-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-v4-{job}-",
+                content)
+
+    def test_index_job_does_not_cache_the_lint_tools_or_chrome(self):
+        content = generate("forgejo")
+        lint_job, index_job = content.split("  index:", 1)
+        self.assertIn("~/.cache/puppeteer/chrome", lint_job)
+        self.assertNotIn("~/.cache/puppeteer/chrome", index_job)
 
 
 class NpmGlobalPrefixTest(unittest.TestCase):
