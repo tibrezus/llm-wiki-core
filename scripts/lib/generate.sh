@@ -276,26 +276,44 @@ generate_ci_workflow() {
     # lint job installing tools and 32 s of a 49 s index job on qmd). Each job
     # runs in a fresh container, so the presence guards in install-tools.sh miss
     # unless the installed prefix is restored. In CI, npm installs into
-    # $HOME/.npm-global (install-tools.sh: npm_global_prefix) so the prefix is a
-    # home-relative path a cache can carry; pip user installs land in ~/.local,
-    # the puppeteer browser in ~/.cache/puppeteer. The key is the same in both
-    # jobs so the index job restores what lint saved (index needs: lint).
-    # Bump the -v1- segment when a cache format must be invalidated.
-    local cache_block
-    cache_block="$(cat <<CACHE
+    # $HOME/.npm-global (install-tools.sh: npm_global_prefix) and pip user
+    # installs into ~/.local (install-python-deps.sh prefers the user site), so
+    # both prefixes are home-relative paths a cache can carry.
+    #
+    # ~/.cache/puppeteer is deliberately NOT cached: the act runner images ship
+    # their own Chromium there, and the measured cost of carrying it (692 MB
+    # uncompressed — chrome + chrome-headless-shell — 416 MB compressed, 20 s
+    # restore, 48 s save) dwarfed the 15 s download it replaces. The
+    # chrome_browser_cached guard in install-tools.sh skips the download when the
+    # image has the browser, and a runner whose image lacks it pays the download
+    # uncached.
+    #
+    # Each job gets its own primary key (the lint job saves the tools, the index
+    # job additionally saves qmd) sharing one restore-key prefix, so the index
+    # job restores lint's cache (index needs: lint) and an arch that only ever ran
+    # the index job cannot starve the lint job's key. Bump the -v1- segment when
+    # a cache format must be invalidated.
+    cache_block() {
+        local job_suffix="$1"
+        local key_extra=""
+        [ -n "$job_suffix" ] && key_extra="-${job_suffix}"
+        cat <<CACHE
       - name: Cache tool installs
         uses: ${cache_action}
         with:
           path: |
             ~/.npm-global
-            ~/.cache/puppeteer
             ~/.cache/pip
             ~/.local
-          key: wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v1-\${{ hashFiles('package-lock.json') }}
+          key: wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v1-\${{ hashFiles('package-lock.json') }}${key_extra}
           restore-keys: |
             wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v1-
 CACHE
-)"
+    }
+
+    local cache_block_lint cache_block_index
+    cache_block_lint="$(cache_block "")"
+    cache_block_index="$(cache_block index)"
 
     cat > "$wf_dir/wiki-ci.yml" <<EOF
 name: Wiki CI
@@ -316,7 +334,7 @@ jobs:
         with:
           submodules: true
 ${setup_node_block}
-${cache_block}
+${cache_block_lint}
 
       - name: Install python deps (pyyaml)
         run: bash .llm-wiki/scripts/install-python-deps.sh pyyaml
@@ -340,7 +358,7 @@ ${cache_block}
         with:
           submodules: true
 ${setup_node_block}
-${cache_block}
+${cache_block_index}
 
       - name: Install python deps (pyyaml)
         run: bash .llm-wiki/scripts/install-python-deps.sh pyyaml

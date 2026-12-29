@@ -165,6 +165,22 @@ install_chrome_system_deps() {
     if ! command -v apt-get &>/dev/null; then return; fi
     local asound=libasound2 apt
     grep -qs '^VERSION_ID="2[4-9]' /etc/os-release && asound=libasound2t64
+    # Fast path: the act runner images already carry these libs. Probing them
+    # with dpkg costs ~0.1 s; an unconditional `apt-get update` + install of
+    # already-present packages cost 17-25 s per job (measured, llm-wiki-core
+    # #46). A package that is genuinely missing (the image-refresh drift this
+    # step exists for) falls through to the install.
+    local pkgs="libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0
+        libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1
+        libpango-1.0-0 libcairo2 ${asound}" pkg missing
+    missing=""
+    for pkg in $pkgs; do
+        dpkg -s "$pkg" >/dev/null 2>&1 || missing="$missing $pkg"
+    done
+    if [ -z "$missing" ]; then
+        echo "Chrome system deps already installed (dpkg probe)"
+        return
+    fi
     if [ "$(id -u)" = "0" ]; then
         apt="apt-get"
     elif sudo -n true 2>/dev/null; then

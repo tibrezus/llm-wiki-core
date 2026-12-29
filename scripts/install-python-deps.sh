@@ -40,9 +40,14 @@ pip_pkgs="${pkgs[*]}"
 
 echo "[install-python-deps] need: $pip_pkgs (import $import_name)"
 
-# 1) pip variants (works on most GitHub-hosted + many self-hosted runners)
+# 1) pip variants (works on most GitHub-hosted + many self-hosted runners).
+#    The user site comes first — combined with --break-system-packages for
+#    PEP 668 (externally-managed) pythons, where the bare --user form is
+#    refused. A system-site install survives only the job: the runner cache
+#    carries $HOME/.local, not /usr/local/lib (llm-wiki-core #46).
 echo "[install-python-deps] trying pip..."
-python3 -m pip install --user $pip_pkgs 2>/dev/null \
+python3 -m pip install --user --break-system-packages $pip_pkgs 2>/dev/null \
+  || python3 -m pip install --user $pip_pkgs 2>/dev/null \
   || python3 -m pip install --break-system-packages $pip_pkgs 2>/dev/null \
   || python3 -m pip install $pip_pkgs 2>/dev/null \
   || true

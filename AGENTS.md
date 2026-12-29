@@ -308,22 +308,30 @@ npm run check    # markdownlint + remark + pytest
 ### The generated CI install cache
 
 The generated `wiki-ci.yml` caches the installed tool prefixes (`~/.npm-global`,
-`~/.cache/puppeteer`, `~/.cache/pip`, `~/.local`), because tool installation
-dwarfs the gates on a fresh container (measured: ~112 s of a 197 s lint job).
-Two couplings follow — break either and the cache is decorative or wrong:
+`~/.cache/pip`, `~/.local`), because tool installation dwarfs the gates on a
+fresh container (measured: ~112 s of a 197 s lint job). Two couplings follow —
+break either and the cache is decorative or wrong:
 
 - **In CI, `npm install -g` must go through `npm_install_global`**
   (`scripts/lib/install-tools.sh`), which installs into `$HOME/.npm-global`
   when `GITHUB_ACTIONS` is set. A plain `npm install -g` lands in the node
-  toolcache prefix, which the cache does not carry. `configure_path` must run
-  **before** the presence guards look (and again after a cold install).
+  toolcache prefix, which the cache does not carry. `install-python-deps.sh`
+  tries `pip install --user --break-system-packages` first for the same reason
+  (the user site is cached; the system site is ephemeral). `configure_path`
+  must run **before** the presence guards look (and again after a cold
+  install).
 - **Container-image state is not cacheable.** The Chrome apt libraries
-  (`install_chrome_system_deps`) run on every CI job even on a cache hit; only
-  the npm/pip/puppeteer directories are restored.
+  (`install_chrome_system_deps`) are probed with `dpkg` and installed on a
+  miss on every CI job; the Chromium binary itself is shipped by the act runner
+  images (`chrome_browser_cached` skips the download) and is deliberately not
+  cached — carrying it measured 692 MB uncompressed for a 15 s download.
 
-Bump the `-v1-` segment of the cache key in `generate_ci_workflow` to invalidate
-stale entries (the lockfile hash covers the instance's own deps, not the
-globally installed tools).
+Each job has its own primary key (lint saves the tools, index additionally
+saves qmd) over one shared `restore-keys` prefix, so `index` (`needs: lint`)
+restores what lint saved without an index-only arch starving lint's key. Bump
+the `-v1-` segment in `generate_ci_workflow` to invalidate stale entries (the
+lockfile hash covers the instance's own deps, not the globally installed
+tools).
 
 ### The retired GitOps controller
 

@@ -7,17 +7,22 @@ pin the properties that make that cache work, and the ones whose absence
 would make it silently decorative:
 
   1. Both jobs (lint, index) restore the cache, with the platform's cache
-     action URL, and the index job's key matches lint's (needs: lint).
-  2. The cached paths include the CI npm prefix the installers use; a cache
-     that carries ~/.npm-global while installs land in the node toolcache
-     prefix saves nothing.
+     action URL, and each has its own primary key sharing one restore-key
+     prefix (index restores lint's cache; index also saves qmd).
+  2. The cached paths include the CI npm prefix and pip user site the
+     installers use; a cache that carries ~/.npm-global while installs land in
+     the node toolcache prefix saves nothing. Chrome is not cached — the runner
+     images ship it and carrying it cost 692 MB.
   3. The key keeps GitHub's `${{ ... }}` expressions intact — the generator
      writes through an unquoted heredoc, where an unescaped `${{` would be
      eaten by bash and ship a key with no OS/arch/lockfile scope.
   4. In CI `npm install -g` targets $HOME/.npm-global; locally it does not
      (a dev machine keeps system-wide installs).
-  5. Chrome's apt system deps run even when the cache supplied mmdc — they
-     are container-image state, not a cacheable directory.
+  5. Chrome's apt system deps still run when the cache supplied mmdc — they
+     are container-image state, not a cacheable directory — with a dpkg fast
+     path when the image already has every package.
+  6. install-python-deps.sh prefers the pip user site (cached) over the system
+     site (ephemeral).
 """
 
 import os
@@ -85,18 +90,23 @@ class GenerateCiWorkflowTest(unittest.TestCase):
 
     def test_cached_paths_cover_the_ci_install_prefixes(self):
         content = generate("forgejo")
-        for path in ("~/.npm-global", "~/.cache/puppeteer",
-                     "~/.cache/pip", "~/.local"):
+        for path in ("~/.npm-global", "~/.cache/pip", "~/.local"):
             self.assertIn(path, content)
+        # The runner image ships Chromium; caching ~/.cache/puppeteer carried
+        # 692 MB uncompressed for a 15 s download the image guard already skips.
+        self.assertNotIn("~/.cache/puppeteer", content)
 
-    def test_key_keeps_github_expressions_and_is_shared(self):
+    def test_key_keeps_github_expressions_and_jobs_have_own_keys(self):
         content = generate("github", node_version="22")
         self.assertIn(
-            "key: wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('package-lock.json') }}",
+            "key: wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('package-lock.json') }}\n",
             content)
-        self.assertIn("restore-keys: |\n            wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v1-", content)
-        # Same key in both jobs: index restores what lint saved.
-        self.assertEqual(content.count("key: wiki-tools-22-"), 2)
+        self.assertIn(
+            "key: wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('package-lock.json') }}-index",
+            content)
+        # One restore-keys prefix shared by both jobs.
+        prefix = "restore-keys: |\n            wiki-tools-22-${{ runner.os }}-${{ runner.arch }}-v1-"
+        self.assertEqual(content.count(prefix), 2)
 
 
 class NpmGlobalPrefixTest(unittest.TestCase):
@@ -134,40 +144,82 @@ class NpmGlobalPrefixTest(unittest.TestCase):
 class ChromeDepsOnCacheHitTest(unittest.TestCase):
     """A cache hit skips the npm install, never the container-image deps."""
 
+    def _run(self, dpkg_rc):
+        tmp = tempfile.mkdtemp()
+        bin_dir = os.path.join(tmp, "bin")
+        os.makedirs(bin_dir)
+        calls = os.path.join(tmp, "calls")
+
+        def stub(name, body):
+            path = os.path.join(bin_dir, name)
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\n" + body)
+            os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+
+        stub("mmdc", "exit 0\n")
+        stub("id", "echo 0\n")  # root path: apt-get directly, no sudo
+        stub("npm", f'echo "npm $@" >> {calls}\n')
+        stub("npx", f'echo "npx $@" >> {calls}\n')
+        stub("apt-get", f'echo "apt-get $@" >> {calls}\n')
+        stub("dpkg", f"exit {dpkg_rc}\n")
+
+        chrome = os.path.join(tmp, ".cache/puppeteer/chrome/1/chrome-linux64/chrome")
+        os.makedirs(os.path.dirname(chrome))
+        open(chrome, "w").close()
+
+        env = {
+            "HOME": tmp,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "GITHUB_ACTIONS": "true",
+        }
+        self.r = run_shell("install_mermaid_cli", env)
+        log = ""
+        if os.path.exists(calls):
+            with open(calls) as f:
+                log = f.read()
+        return log
+
     def test_apt_deps_still_run_when_mmdc_and_chrome_are_cached(self):
+        log = self._run(dpkg_rc=1)  # a lib is missing
+        self.assertEqual(self.r.returncode, 0, self.r.stderr)
+        self.assertIn("apt-get install", log)
+        self.assertNotIn("npm install", log)
+        self.assertNotIn("npx ", log)
+
+    def test_installed_libs_skip_apt(self):
+        log = self._run(dpkg_rc=0)  # every lib already in the image
+        self.assertEqual(self.r.returncode, 0, self.r.stderr)
+        self.assertNotIn("apt-get", log)
+        self.assertNotIn("npm install", log)
+
+
+class PythonDepsUserSiteTest(unittest.TestCase):
+    """pyyaml must land in the cached user site, not the system site."""
+
+    def test_user_site_variant_is_tried_first(self):
         with tempfile.TemporaryDirectory() as tmp:
             bin_dir = os.path.join(tmp, "bin")
             os.makedirs(bin_dir)
+            marker = os.path.join(tmp, "installed")
             calls = os.path.join(tmp, "calls")
-
-            def stub(name, body):
-                path = os.path.join(bin_dir, name)
-                with open(path, "w") as f:
-                    f.write("#!/bin/sh\n" + body)
-                os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
-
-            stub("mmdc", "exit 0\n")
-            stub("id", "echo 0\n")  # root path: apt-get directly, no sudo
-            stub("npm", f'echo "npm $@" >> {calls}\n')
-            stub("npx", f'echo "npx $@" >> {calls}\n')
-            stub("apt-get", f'echo "apt-get $@" >> {calls}\n')
-
-            chrome = os.path.join(tmp, ".cache/puppeteer/chrome/1/chrome-linux64/chrome")
-            os.makedirs(os.path.dirname(chrome))
-            open(chrome, "w").close()
-
-            env = {
-                "HOME": tmp,
-                "PATH": f"{bin_dir}:{os.environ['PATH']}",
-                "GITHUB_ACTIONS": "true",
-            }
-            r = run_shell("install_mermaid_cli", env)
+            py = os.path.join(bin_dir, "python3")
+            with open(py, "w") as f:
+                f.write(
+                    "#!/bin/sh\n"
+                    f'if [ "$1" = "-c" ]; then [ -f {marker} ]; exit $?; fi\n'
+                    f'echo "$@" >> {calls}\n'
+                    f'touch {marker}\n'
+                )
+            os.chmod(py, os.stat(py).st_mode | stat.S_IEXEC)
+            env = {"HOME": tmp, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+            r = subprocess.run(
+                ["bash", f"{REPO}/scripts/install-python-deps.sh", "pyyaml"],
+                capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
             with open(calls) as f:
                 log = f.read()
-            self.assertIn("apt-get install", log)
-            self.assertNotIn("npm install", log)
-            self.assertNotIn("npx ", log)
+            self.assertEqual(log.strip(),
+                             "-m pip install --user --break-system-packages pyyaml")
 
 
 if __name__ == "__main__":
