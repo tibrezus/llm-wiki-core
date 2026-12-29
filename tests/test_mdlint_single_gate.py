@@ -109,7 +109,11 @@ class TestMdlintSingleGate(unittest.TestCase):
         # found the opposite — `|| { …; FAILED=1; }` swallows the red stage under
         # `set -euo pipefail`, so the job stayed green with only an annotation.
         text = (ROOT / "scripts" / "ci-lint.sh").read_text()
-        call = re.search(r'bash "\$SCRIPT_DIR/mdlint\.sh" \|\| (\w+)=1', text)
+        self.assertIn('bash "$SCRIPT_DIR/mdlint.sh"', text,
+                      "the mdlint stage must run the shared script")
+        # The gate runs in the parallel group: its exit status is read per pid
+        # (a bare `wait` reports only the last job of the group).
+        call = re.search(r'wait "\$MDLINT_PID" \|\| (\w+)=1', text)
         self.assertIsNotNone(call, "the mdlint stage must capture its failure in a flag")
         flag = "$" + call.group(1)
         guard = re.compile(r'if \[ "' + re.escape(flag) + r'" -eq 1 \]; then[\s\S]*?\bexit 1\b')

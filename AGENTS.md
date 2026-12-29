@@ -69,7 +69,8 @@ scripts/                            # Wiki instance tooling
   qmd-setup.sh                      # Local index + embeddings (vectors are the point here)
   ci-consistency.sh                 # Drift check (stale dirs, generated vs config)
   validate-config.py               # Validate wiki.config.yml
-  validate-mermaid.py              # Render-check mermaid blocks (mmdc)
+  validate-mermaid.py              # Render-check mermaid blocks (mmdc, pooled + cached)
+  validate-likec4.py               # Validate raw/arch models (likec4, pooled)
   wiki-health.py                   # Orphans, bidirectional links, type/dir
   arch/
     rig-to-c4.py                 # Deterministic RIG → LikeC4 model generator
@@ -308,9 +309,10 @@ npm run check    # markdownlint + remark + pytest
 ### The generated CI install cache
 
 The generated `wiki-ci.yml` caches the installed tool prefixes (`~/.npm-global`,
-`~/.cache/puppeteer/chrome`, `~/.cache/pip`, `~/.local`), because tool installation dwarfs the gates on a
-fresh container (measured: ~112 s of a 197 s lint job). Two couplings follow —
-break either and the cache is decorative or wrong:
+`~/.cache/puppeteer/chrome`, `~/.cache/wiki-mermaid`, `~/.cache/pip`, `~/.local`),
+because tool installation dwarfs the gates on a fresh container (measured: ~112 s
+of a 197 s lint job). Two couplings follow — break either and the cache is
+decorative or wrong:
 
 - **In CI, `npm install -g` must go through `npm_install_global`**
   (`scripts/lib/install-tools.sh`), which installs into `$HOME/.npm-global`
@@ -331,11 +333,25 @@ break either and the cache is decorative or wrong:
 
 The jobs' caches are isolated — the job name sits in the key before the
 lockfile hash and the `restore-keys` prefix ends at the job name: lint saves
-the lint tools (+ chrome), index saves qmd, and neither restores or re-saves
-the other's tree (a shared key made the index job save 679 MB of duplicated
-lint tooling). Bump the `-v4-` segment in `generate_ci_workflow` to invalidate
-stale entries (the lockfile hash covers the instance's own deps, not the
-globally installed tools).
+the lint tools (+ chrome + the mermaid block verdicts), index saves qmd, and
+neither restores or re-saves the other's tree (a shared key made the index job
+save 679 MB of duplicated lint tooling). Bump the `-v5-` segment in
+`generate_ci_workflow` to invalidate stale entries (the lockfile hash covers
+the instance's own deps, not the globally installed tools).
+
+### Gate wall time (after the cache)
+
+Once the cache is warm the wall time is the gates themselves. `ci-lint.sh`
+runs independent gates as two parallel groups — markdownlint ∥ mdlint ∥ remark,
+then mermaid ∥ likec4 — reading each gate's exit status per pid (a bare `wait`
+reports only the last job). Inside the groups, `validate-mermaid.py` renders
+uncached blocks in a bounded pool (default `min(4, cpu_count)`, override
+`WIKI_MERMAID_JOBS`) and remembers passing blocks content-addressed under
+`~/.cache/wiki-mermaid` (key = salt + mmdc version + puppeteer config + block
+text; failures are never cached); `validate-likec4.py` validates models
+concurrently (`LIKEC4_JOBS`). The workflow no longer runs `npm ci` itself —
+`install_remark_deps` is the single install (a lockfile-hash marker skips a
+second run in the same checkout).
 
 ### The retired GitOps controller
 

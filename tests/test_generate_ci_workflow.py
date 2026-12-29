@@ -91,7 +91,7 @@ class GenerateCiWorkflowTest(unittest.TestCase):
     def test_cached_paths_cover_the_ci_install_prefixes(self):
         content = generate("forgejo")
         for path in ("~/.npm-global", "~/.cache/puppeteer/chrome",
-                     "~/.cache/pip", "~/.local"):
+                     "~/.cache/wiki-mermaid", "~/.cache/pip", "~/.local"):
             self.assertIn(path, content)
         # Only the chrome/ subtree: the headless shell is never launched and
         # was 283 MB of the 692 MB puppeteer tree.
@@ -102,10 +102,10 @@ class GenerateCiWorkflowTest(unittest.TestCase):
         content = generate("github", node_version="22")
         for job in ("lint", "index"):
             self.assertIn(
-                f"key: wiki-tools-22-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-v4-{job}-${{{{ hashFiles('package-lock.json') }}}}\n",
+                f"key: wiki-tools-22-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-v5-{job}-${{{{ hashFiles('package-lock.json') }}}}\n",
                 content)
             self.assertIn(
-                f"restore-keys: |\n            wiki-tools-22-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-v4-{job}-",
+                f"restore-keys: |\n            wiki-tools-22-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-v5-{job}-",
                 content)
 
     def test_index_job_does_not_cache_the_lint_tools_or_chrome(self):
@@ -113,6 +113,16 @@ class GenerateCiWorkflowTest(unittest.TestCase):
         lint_job, index_job = content.split("  index:", 1)
         self.assertIn("~/.cache/puppeteer/chrome", lint_job)
         self.assertNotIn("~/.cache/puppeteer/chrome", index_job)
+        # The mermaid block verdicts are a lint-only cache.
+        self.assertIn("~/.cache/wiki-mermaid", lint_job)
+        self.assertNotIn("~/.cache/wiki-mermaid", index_job)
+
+    def test_workflow_does_not_run_npm_ci_itself(self):
+        # ci-lint.sh's install_remark_deps is the one npm ci; the workflow ran
+        # it and then the pipeline ran it again (llm-wiki-core #54).
+        content = generate("forgejo")
+        self.assertNotIn("Install npm dependencies", content)
+        self.assertNotIn("npm ci", content)
 
 
 class NpmGlobalPrefixTest(unittest.TestCase):
@@ -226,6 +236,47 @@ class PythonDepsUserSiteTest(unittest.TestCase):
                 log = f.read()
             self.assertEqual(log.strip(),
                              "-m pip install --user --break-system-packages pyyaml")
+
+
+
+class RemarkDepsGuardTest(unittest.TestCase):
+    """llm-wiki-core #54: the workflow's npm ci step is gone, and a second
+    install_remark_deps in the same checkout skips on the lockfile marker."""
+
+    def test_second_install_is_skipped_until_the_lockfile_changes(self):
+        tmp = tempfile.mkdtemp()
+        bin_dir = os.path.join(tmp, "bin")
+        os.makedirs(bin_dir)
+        calls = os.path.join(tmp, "calls")
+        npm = os.path.join(bin_dir, "npm")
+        with open(npm, "w") as f:
+            f.write("#!/bin/sh\n"
+                    f'echo "$@" >> {calls}\n'
+                    "mkdir -p node_modules/.bin\n"
+                    "printf '#!/bin/sh\\nexit 0\\n' > node_modules/.bin/remark\n"
+                    "chmod +x node_modules/.bin/remark\n")
+        os.chmod(npm, os.stat(npm).st_mode | stat.S_IEXEC)
+        with open(os.path.join(tmp, "package-lock.json"), "w") as f:
+            f.write('{"lockfileVersion": 3}\n')
+        env = {"HOME": tmp, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+
+        r1 = run_shell(f'cd "{tmp}" && install_remark_deps', env)
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        self.assertEqual(open(calls).read().splitlines(), ["ci"])
+
+        r2 = run_shell(f'cd "{tmp}" && install_remark_deps', env)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertIn("present — skipped", r2.stdout)
+        self.assertEqual(len(open(calls).read().splitlines()), 1,
+                         "the matching marker must skip the second npm ci")
+
+        # A lockfile change invalidates the marker.
+        with open(os.path.join(tmp, "package-lock.json"), "w") as f:
+            f.write('{"lockfileVersion": 3, "packages": {}}\n')
+        r3 = run_shell(f'cd "{tmp}" && install_remark_deps', env)
+        self.assertEqual(r3.returncode, 0, r3.stderr)
+        self.assertEqual(len(open(calls).read().splitlines()), 2,
+                         "a changed lockfile must re-install")
 
 
 if __name__ == "__main__":

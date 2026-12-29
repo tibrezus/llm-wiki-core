@@ -85,6 +85,7 @@ Every wiki instance supports two workflows:
 │   ├── ci-consistency.sh           # Drift check (generated vs config)
 │   ├── validate-config.py          # Validate wiki.config.yml
 │   ├── validate-mermaid.py         # Render-check mermaid blocks with mmdc
+│   ├── validate-likec4.py          # Validate raw/arch LikeC4 models
 │   ├── wiki-health.py              # Orphans, bidirectional links, type/dir
 │   ├── arch/
 │   │   ├── rig-to-c4.py             # Deterministic RIG → LikeC4 model generator

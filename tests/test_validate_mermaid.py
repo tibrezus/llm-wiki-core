@@ -108,5 +108,108 @@ class TestSkipWarning(unittest.TestCase):
         self.assertNotIn("WARNING", out)
 
 
+
+class TestBlockCacheAndParallel(unittest.TestCase):
+    """llm-wiki-core #54: uncached blocks render in a pool, passing verdicts
+    are cached content-addressed (mmdc version + puppeteer config + block),
+    and failures are never cached."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.wiki = self.root / "wiki"
+        self.wiki.mkdir()
+        self.cache = self.root / "cache"
+        (self.wiki / "a.md").write_text("```mermaid\ngraph TD\n  A --> B\n```\n")
+        (self.wiki / "b.md").write_text("```mermaid\ngraph TD\n  C --> D\n```\n")
+        self._env = mock.patch.dict(os.environ, {
+            "HOME": str(self.root),
+            "WIKI_MERMAID_CACHE": str(self.cache),
+            "WIKI_MERMAID_JOBS": "2",
+        })
+        self._env.start()
+
+    def tearDown(self):
+        self._env.stop()
+        self._tmp.cleanup()
+
+    def _run(self, fake_run):
+        out = io.StringIO()
+        argv = ["validate-mermaid.py", str(self.wiki)]
+        with mock.patch.object(validate_mermaid.sys, "argv", argv), \
+             mock.patch.object(validate_mermaid.subprocess, "run", side_effect=fake_run):
+            try:
+                with contextlib.redirect_stdout(out):
+                    validate_mermaid.main()
+                code = 0
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue()
+
+    def _fake(self, renders, version="11.17.0", fail_blocks=False):
+        def fake_run(cmd, **_kw):
+            if cmd[0] == "which":
+                return _FakeCompleted(returncode=1)
+            if cmd[1:] == ["--version"]:
+                return _FakeCompleted(returncode=0, stdout=version + "\n")
+            renders.append(cmd[2])
+            if fail_blocks and "block.mmd" in cmd[2]:
+                return _FakeCompleted(returncode=1, stderr="Parse error on line 1")
+            return _FakeCompleted(returncode=0)
+        return fake_run
+
+    def test_second_run_serves_every_block_from_cache(self):
+        renders = []
+        code, out = self._run(self._fake(renders))
+        self.assertEqual(code, 0, out)
+        self.assertIn("OK (2 mermaid block(s) validated)", out)
+        self.assertEqual(len(renders), 3, "probe + 2 block renders expected")
+
+        renders.clear()
+        code, out = self._run(self._fake(renders))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(renders, [], "cached blocks must not re-render")
+        self.assertIn("2 from cache", out)
+        self.assertIn("OK (2 mermaid block(s) validated)", out)
+
+    def test_changed_block_re_renders_only_that_block(self):
+        renders = []
+        self._run(self._fake(renders))
+        (self.wiki / "b.md").write_text("```mermaid\ngraph TD\n  C --> E\n```\n")
+        renders.clear()
+        code, out = self._run(self._fake(renders))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(renders), 2, "probe + the one changed block")
+        self.assertIn("1 rendered, 1 from cache", out)
+
+    def test_mmdc_version_change_invalidates_cache(self):
+        renders = []
+        self._run(self._fake(renders, version="11.17.0"))
+        renders.clear()
+        code, out = self._run(self._fake(renders, version="11.18.0"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(renders), 3, "a new mmdc version must re-render all blocks")
+
+    def test_failures_are_not_cached(self):
+        renders = []
+        code, out = self._run(self._fake(renders, fail_blocks=True))
+        self.assertEqual(code, 1)
+        self.assertEqual(len(renders), 3)
+        ok_files = list(self.cache.glob("*.ok")) if self.cache.exists() else []
+        self.assertEqual(ok_files, [], "a failed block must not get a cache entry")
+        # The failure re-renders on the next run rather than reading a verdict.
+        renders.clear()
+        code, out = self._run(self._fake(renders, fail_blocks=True))
+        self.assertEqual(code, 1)
+        self.assertEqual(len(renders), 3)
+
+    def test_jobs_env_is_honoured(self):
+        with mock.patch.dict(os.environ, {"WIKI_MERMAID_JOBS": "7"}):
+            self.assertEqual(validate_mermaid.render_jobs(), 7)
+        with mock.patch.dict(os.environ, {"WIKI_MERMAID_JOBS": ""}):
+            self.assertLessEqual(validate_mermaid.render_jobs(), 4)
+            self.assertGreaterEqual(validate_mermaid.render_jobs(), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
