@@ -305,6 +305,26 @@ npm run check    # markdownlint + remark + pytest
 3. Smoke-test: `bash scripts/new-wiki.sh /tmp/wiki-smoke`.
 4. `npm run check`; push on `main`.
 
+### The generated CI install cache
+
+The generated `wiki-ci.yml` caches the installed tool prefixes (`~/.npm-global`,
+`~/.cache/puppeteer`, `~/.cache/pip`, `~/.local`), because tool installation
+dwarfs the gates on a fresh container (measured: ~112 s of a 197 s lint job).
+Two couplings follow — break either and the cache is decorative or wrong:
+
+- **In CI, `npm install -g` must go through `npm_install_global`**
+  (`scripts/lib/install-tools.sh`), which installs into `$HOME/.npm-global`
+  when `GITHUB_ACTIONS` is set. A plain `npm install -g` lands in the node
+  toolcache prefix, which the cache does not carry. `configure_path` must run
+  **before** the presence guards look (and again after a cold install).
+- **Container-image state is not cacheable.** The Chrome apt libraries
+  (`install_chrome_system_deps`) run on every CI job even on a cache hit; only
+  the npm/pip/puppeteer directories are restored.
+
+Bump the `-v1-` segment of the cache key in `generate_ci_workflow` to invalidate
+stale entries (the lockfile hash covers the instance's own deps, not the
+globally installed tools).
+
 ### The retired GitOps controller
 
 The in-cluster operator (`deploy/`: WikiMap CRD, CronJob reconcile loop,
@@ -322,6 +342,8 @@ the fork-maintenance conflict-resolver).
 cd <instance-root>
 git -C .llm-wiki fetch origin && git -C .llm-wiki checkout main && git -C .llm-wiki pull
 bash .llm-wiki/scripts/bootstrap.sh   # regenerates/copies from config
+bash .llm-wiki/scripts/ci-consistency.sh   # the regenerated files match the new module
+bash .llm-wiki/scripts/ci-lint.sh          # when the change touches content too
 git add -A
 git commit -m "chore: update llm-wiki submodule + regenerate"
 git push

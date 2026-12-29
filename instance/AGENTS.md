@@ -236,6 +236,19 @@ These operations apply regardless of which workflow you are in.
 3. Check for contradictions, orphan pages, missing cross-references.
 4. Append a summary to `log.md`.
 
+**Preflight** — **before every push**, run the gates CI is about to run:
+
+```bash
+bash .llm-wiki/scripts/ci-consistency.sh   # generated + copied files, config
+bash .llm-wiki/scripts/ci-lint.sh          # markdownlint, mdlint, remark, mermaid, repo size, health
+python3 .llm-wiki/scripts/wiki-health.py wiki/
+```
+
+`npm run check` runs the first two. Fix what they report before pushing — a
+pushed commit is a claim, CI is the verifier, not the debugger. Skipping a
+commit hook (`git commit --no-verify`) does not skip this: the hooks are a
+subset of the pipeline, the preflight is the pipeline.
+
 ---
 
 ### Workflow 1: Generic Documentation
@@ -506,19 +519,25 @@ and cross-referencing rules universal.
 
 ### CI Pipeline
 
-The instance CI (`.github/workflows/wiki-ci.yml`) calls the module's reusable
-workflows from `@main`:
+The instance CI is one **generated**, self-contained workflow file — `wiki-ci.yml`
+in `.github/workflows/`, `.forgejo/workflows/` or `.gitea/workflows/` per
+`ci.platform`, with no cross-repo `uses:` references. Each job checks out the
+instance with its `.llm-wiki` submodule, restores the runner tool cache (the
+installed tool prefixes: npm, pip, puppeteer), and calls the module scripts
+from the pinned submodule:
 
 1. **lint** — consistency → config validation → markdownlint → mdlint-obsidian →
-   remark → unique filenames → raw/ immutability → wiki-health.
-2. **index** — qmd setup → update → embed → status → search test.
-3. **arch** (only when `arch:` is configured) — clones/fetches each project →
-   rig.db → validates → commits the **text derivatives** (`model.c4`,
-   `*.mmd`, `rig.json`). rig.db itself is never committed — it is a local
-   build cache (see Binary Files, rule 3).
+   remark → unique filenames → mermaid render check → likec4 validation → raw/
+   immutability → repo size → wiki-health → page size → RIG compliance.
+2. **index** — qmd setup → update → parity and search assertions → status.
+   Embedding is opt-in (`WIKI_INDEX_EMBED=1`); the gate does not read vectors.
 
-The reusable workflows live in the module repo; updating them there updates all
-instances. The consistency check (`ci-consistency.sh`) detects drift.
+Architecture artifacts under `raw/arch/` come from each project's own CI (the
+graph published as an immutable package) — the wiki stages render from them and
+the lint job validates the RIG they declare.
+
+The workflow is generated from the module (`scripts/lib/generate.sh`); edit it
+there and propagate, never in the instance — `ci-consistency.sh` fails on drift.
 
 ## File: index.md
 
@@ -588,6 +607,8 @@ Rules:
 
 ## What NOT to Do
 
+- **Never push without running the preflight** — see *Shared Operations →
+  Preflight*; the local gates run before the push, not after the red CI
 - **Never modify files in `raw/`** after placement
 - **Never delete wiki pages** without explicit instruction
 - **Never use inline HTML** in wiki pages

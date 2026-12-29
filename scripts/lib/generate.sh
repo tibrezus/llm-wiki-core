@@ -261,6 +261,42 @@ generate_ci_workflow() {
             ;;
     esac
 
+    # cache action URL, same per-platform split as checkout:
+    #   github  -> actions/cache@v4
+    #   forgejo -> https://code.forgejo.org/actions/cache@v4
+    #   gitea   -> https://gitea.com/actions/cache@v4
+    local cache_action
+    case "$platform" in
+        forgejo) cache_action="https://code.forgejo.org/actions/cache@v4" ;;
+        gitea)   cache_action="https://gitea.com/actions/cache@v4" ;;
+        *)       cache_action="actions/cache@v4" ;;
+    esac
+
+    # Tool installs dominate a fresh job (a codeberg run spent ~112 s of a 197 s
+    # lint job installing tools and 32 s of a 49 s index job on qmd). Each job
+    # runs in a fresh container, so the presence guards in install-tools.sh miss
+    # unless the installed prefix is restored. In CI, npm installs into
+    # $HOME/.npm-global (install-tools.sh: npm_global_prefix) so the prefix is a
+    # home-relative path a cache can carry; pip user installs land in ~/.local,
+    # the puppeteer browser in ~/.cache/puppeteer. The key is the same in both
+    # jobs so the index job restores what lint saved (index needs: lint).
+    # Bump the -v1- segment when a cache format must be invalidated.
+    local cache_block
+    cache_block="$(cat <<CACHE
+      - name: Cache tool installs
+        uses: ${cache_action}
+        with:
+          path: |
+            ~/.npm-global
+            ~/.cache/puppeteer
+            ~/.cache/pip
+            ~/.local
+          key: wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v1-\${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            wiki-tools-${node_version}-\${{ runner.os }}-\${{ runner.arch }}-v1-
+CACHE
+)"
+
     cat > "$wf_dir/wiki-ci.yml" <<EOF
 name: Wiki CI
 
@@ -280,6 +316,8 @@ jobs:
         with:
           submodules: true
 ${setup_node_block}
+${cache_block}
+
       - name: Install python deps (pyyaml)
         run: bash .llm-wiki/scripts/install-python-deps.sh pyyaml
 
@@ -302,6 +340,8 @@ ${setup_node_block}
         with:
           submodules: true
 ${setup_node_block}
+${cache_block}
+
       - name: Install python deps (pyyaml)
         run: bash .llm-wiki/scripts/install-python-deps.sh pyyaml
 
