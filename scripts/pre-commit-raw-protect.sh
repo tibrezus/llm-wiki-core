@@ -14,9 +14,15 @@ set -euo pipefail
 # in CI but nowhere a human could stage it. One rule, stated once per layer,
 # identical in both.
 #
+# DELETIONS ARE ALLOWED OUTSIDE raw/arch/ TOO, and for the same reason the two
+# layers must agree: a misplaced source (a snapshot of a living repo, which
+# belongs as a `<repo>@<sha>` citation) has to be removable, or the wrong copy
+# is permanent. The rule is "never rewrite the evidence", not "never remove
+# it". `--diff-filter=d` excludes deleted paths from the check.
+#
 # Everything else under raw/ stays immutable: an edit there is a silent
 # rewrite of the evidence the wiki cites.
-changed=$(git diff --cached --name-only raw/)
+changed=$(git diff --cached --diff-filter=d --name-only raw/)
 violations=""
 while IFS= read -r f; do
     [ -n "$f" ] || continue

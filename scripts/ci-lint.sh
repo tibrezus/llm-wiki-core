@@ -131,6 +131,14 @@ echo "--- raw/ immutability ---"
 # LC4 architecture workflow. RIGs are intentionally refreshed over time, so
 # they are exempt from the immutability rule.
 #
+# DELETIONS ARE ALLOWED. A source parked in raw/ that turns out to be
+# misplaced (e.g. a snapshot of a living repo, which belongs as a
+# `<repo>@<sha>` citation instead) must be removable — otherwise the wrong
+# copy is permanent. The rule is "never rewrite the evidence", not "never
+# remove it": an in-place edit is a silent rewrite of what the wiki cites, a
+# deletion is an explicit, reviewable correction. `--diff-filter=d` excludes
+# deleted paths (d = deleted) from the check.
+#
 # This check only runs on pull/merge requests. PR/MR checkouts (actions/
 # checkout, Forgejo Actions, GitLab CI) fetch only the PR ref by default and
 # leave the base branch absent, which would make `git diff origin/main...HEAD`
@@ -158,8 +166,10 @@ if [ -n "$base_ref" ]; then
     git fetch --depth=1 origin "$base_ref" >/dev/null 2>&1 || true
     base="origin/$base_ref"
     if git rev-parse --verify --quiet "$base" >/dev/null; then
-        # Changed raw/ files, EXCLUDING raw/arch/ (legitimate RIG additions).
-        changed=$(git diff --name-only "${base}...HEAD" -- raw/ | grep -vE '^raw/arch/' || true)
+        # Changed raw/ files, EXCLUDING raw/arch/ (legitimate RIG additions)
+        # and EXCLUDING deletions (--diff-filter=d: removing a misplaced
+        # source is the sanctioned correction, rewriting one never is).
+        changed=$(git diff --diff-filter=d --name-only "${base}...HEAD" -- raw/ | grep -vE '^raw/arch/' || true)
         if [ -n "$changed" ]; then
             echo "::error::Files in raw/ (outside raw/arch/) must not be modified: $changed"
             exit 1
