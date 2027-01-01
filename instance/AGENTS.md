@@ -37,7 +37,7 @@ configuration, and which architecture projects are declared (if any).
 ├── qmd.yml / package.json        # Generated from wiki.config.yml
 ├── index.md                      # Content-oriented catalog of all wiki pages
 ├── log.md                        # Chronological append-only activity log
-├── raw/                          # Raw source documents (IMMUTABLE — never modify)
+├── raw/                          # Immutable evidence — see Three Layers (never snapshot a live repo)
 │   └── arch/                     # Harmostes-generated RIG + C4 model + Mermaid
 └── wiki/                         # All wiki pages organized by entity type
     ├── entities/                 # Specific technologies and products
@@ -48,9 +48,21 @@ configuration, and which architecture projects are declared (if any).
 
 ## Three Layers
 
-1. **Raw sources** (`raw/`) — Immutable. You read from them but NEVER modify,
-   move, or delete. This is the source of truth, including CI-generated code
-   RIG JSONs in `raw/arch/`.
+1. **Raw sources** (`raw/`) — Immutable evidence. You read from them but NEVER
+   modify or move them. **Deleting a misplaced file is allowed** — deletion is
+   how a wrong placement is corrected, an in-place edit is forbidden. A source
+   belongs here only when it cannot live anywhere else:
+   - **relocated project docs** — ADRs, `CONTEXT.md`, design docs removed from
+     a project repo, so `raw/` holds the only surviving copy;
+   - **generated architecture derivatives** — `raw/arch/` (exempt from
+     immutability: re-derived on every sync);
+   - **one-off external sources** — articles, papers, call notes.
+
+   **Never snapshot a living repository or its repo wiki.** Their docs have
+   their own git history and change on every commit: a frozen copy in `raw/`
+   duplicates the lower layer, can never be refreshed, and rots silently
+   behind a page that cites it. Cite the repo **and commit SHA** in the page
+   instead (see *Provenance for living repositories* below).
 2. **The wiki** (`wiki/`) — LLM-generated markdown pages. You own this layer
    entirely. You create pages, update them, maintain cross-references, and keep
    everything consistent.
@@ -124,7 +136,9 @@ Body content with [Markdown links](../type/page-name.md) to other wiki pages.
 
 - `created` — Date first created (YYYY-MM-DD). Never change after creation. Required.
 - `updated` — Date of last meaningful content update. Update on every modification. Required.
-- `sources` — Array of filenames from `raw/` that contributed. Empty array if none. Required.
+- `sources` — Array of filenames from `raw/` that contributed. Empty array is
+  the norm: it is empty whenever provenance is a living source cited as
+  `<repo>@<sha>` in the body (see *Provenance for living repositories*). Required.
 - `tags` — 2-7 lowercase tags (pattern `^[a-z0-9][a-z0-9-]*$`). First tag must match the type. Required.
 
 ### Body Rules
@@ -213,9 +227,20 @@ produced.
 
 These operations apply regardless of which workflow you are in.
 
+**Provenance for living repositories** — when the knowledge comes from a repo
+(or its repo wiki) that still exists and still moves, do **not** copy it into
+`raw/`. Put the provenance in the page body as `<repo>@<commit-sha>` (plus a
+date) and link the authoritative page in the repo wiki. It is reproducible —
+`git show <sha>:<path>` returns the exact bytes — without duplicating the
+lower layer or freezing a moving target. `raw/` is for sources that cannot be
+re-read: relocated docs, generated arch derivatives, one-off external
+documents.
+
 **Ingest** — When a new source arrives (any type):
 
-1. Save the source to `raw/` with a descriptive filename. NEVER modify `raw/`.
+1. Save the source to `raw/` with a descriptive filename — only if it is one
+   of the three raw kinds above. A living repo or repo wiki is **cited**
+   (`<repo>@<sha>`), never snapshotted. NEVER modify `raw/`.
 2. Read the source thoroughly.
 3. Update existing pages that should reflect the new information.
 4. Create new pages for topics not yet covered.
@@ -609,7 +634,10 @@ Rules:
 
 - **Never push without running the preflight** — see *Shared Operations →
   Preflight*; the local gates run before the push, not after the red CI
-- **Never modify files in `raw/`** after placement
+- **Never modify files in `raw/`** after placement (deleting a misplaced file
+  is the sanctioned correction; deleting a *correct* source is not)
+- **Never snapshot a living repository or its repo wiki into `raw/`** — cite
+  `<repo>@<sha>` and link down to the authoritative page
 - **Never delete wiki pages** without explicit instruction
 - **Never use inline HTML** in wiki pages
 - **Never use `#` headings** in body (reserved for title)
